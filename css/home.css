@@ -211,7 +211,6 @@ img { max-width: 100%; height: auto; }
 .why p, .guarantee p { color: var(--muted); font-size: .92rem; }
 .guarantee { background: var(--accent-soft); border-color: transparent; }
 .guarantee p { color: var(--fg); }
-.plain-note { margin-top: 12px; }
 
 .faq details { border-bottom: 1px solid var(--line); padding: 12px 0; }
 .faq summary { cursor: pointer; font-weight: 700; }
