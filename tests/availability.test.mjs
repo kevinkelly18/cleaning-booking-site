@@ -34,6 +34,18 @@ test("minimum notice and booking window", () => {
   assert.equal(A.slotsFor("2027-01-20", 2, [maria], new Set(), cfg, now).length, 0);
 });
 
+test("public defaults match the Langley business facts", () => {
+  const d = A.settings(null);
+  assert.equal(d.name, "Kristally Klean");
+  assert.equal(d.phone, "604-928-5845");
+  assert.equal(d.email, "krista0509@hotmail.com");
+  assert.equal(d.open, "08:00");
+  assert.equal(d.close, "17:00");
+  assert.deepEqual(d.reviews, []);
+  assert.ok(d.services.length >= 4);
+  assert.ok(d.services.every(s => s.from === s.hours * 40));
+});
+
 test("days off", () => {
   const sun = "2026-10-25";
   assert.ok(A.slotsFor(sun, 2, [maria, dev], new Set(), cfg, null).every(s => s.free.length === 0));

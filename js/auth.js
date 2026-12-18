@@ -15,7 +15,7 @@
     "auth/user-not-found": "Wrong email or password. Try again, or use Forgot password.",
     "auth/invalid-email": "Enter your full email address.",
     "auth/missing-password": "Enter your password.",
-    "auth/weak-password": "Use at least 6 characters for the password.",
+    "auth/weak-password": "Use at least 12 characters for the password.",
     "auth/too-many-requests": "Too many tries. Wait a few minutes and try again.",
     "auth/email-already-in-use": "This email already has an account. Use Forgot password to set a password for it.",
     "auth/requires-recent-login": "For security, sign out and back in, then try again.",
@@ -24,7 +24,7 @@
   const message = e => MSG[e?.code] || "That didn't work. Check your connection and try again.";
   const validEmail = e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
 
-  function setup({ auth, show, toast, title, intro, linkFirst = false, google = true }) {
+  function setup({ auth, show, toast, title, intro, linkFirst = false, google = true, allowRegister = true }) {
     const target = location.origin + location.pathname + (/[?&]emulator\b/.test(location.search) ? "?emulator" : "");
     const val = id => (document.getElementById(id)?.value || "").trim();
     const emailVal = () => val("si-email").toLowerCase();
@@ -35,7 +35,7 @@
           <div class="field"><label for="si-pass">Password</label><input id="si-pass" type="password" autocomplete="current-password" required></div>
           <div><button class="btn primary big" type="submit">Sign in</button></div>
         </form>
-        <p class="note">No password yet? <button class="link" data-si="create" type="button">Create one</button> · <button class="link" data-si="reset" type="button">Forgot password</button> · <button class="link" data-si="link" type="button">Email me a sign-in link instead</button></p>`;
+        <p class="note">${allowRegister ? `No password yet? <button class="link" data-si="create" type="button">Create one</button> · ` : ""}<button class="link" data-si="reset" type="button">Forgot password</button> · <button class="link" data-si="link" type="button">Email me a sign-in link instead</button></p>`;
     }
     function linkForm() {
       return `<form id="si-link" class="field" novalidate style="gap:10px">
@@ -54,7 +54,7 @@
       show(`<section class="signin panel"><h2>Create your password</h2>
         <form id="si-create" class="field" novalidate style="gap:10px">
           <div class="field"><label for="si-email">Email</label><input id="si-email" type="email" autocomplete="username" value="${esc(prefill)}" required></div>
-          <div class="field"><label for="si-new">New password (at least 6 characters)</label><input id="si-new" type="password" autocomplete="new-password" required></div>
+          <div class="field"><label for="si-new">New password (at least 12 characters)</label><input id="si-new" type="password" autocomplete="new-password" minlength="12" required></div>
           <div class="field"><label for="si-new2">Type it again</label><input id="si-new2" type="password" autocomplete="new-password" required></div>
           <div><button class="btn primary big" type="submit">Create password</button></div>
         </form>
@@ -79,7 +79,9 @@
             <p class="note"><button class="link" data-si="link" type="button">Use a different email</button></p></section>`);
         }
         if (id === "si-create") {
+          if (!allowRegister) throw { code: "x", msg: "There is no public sign-up. The owner adds staff accounts." };
           const pw = document.getElementById("si-new").value;
+          if (pw.length < 12) throw { code: "x", msg: "Use at least 12 characters." };
           if (pw !== document.getElementById("si-new2").value) throw { code: "x", msg: "The two passwords don't match." };
           const cred = await auth.createUserWithEmailAndPassword(emailVal(), pw);
           await cred.user.sendEmailVerification({ url: target });
@@ -93,7 +95,7 @@
       if (!a) return;
       if (a === "password") screen("password");
       if (a === "link") screen("link");
-      if (a === "create") createScreen(emailVal());
+      if (a === "create") { if (allowRegister) createScreen(emailVal()); else toast("There is no public sign-up. The owner adds staff accounts."); }
       if (a === "reset") {
         const email = emailVal();
         if (!validEmail(email)) { toast("Type your email in the Email box first."); document.getElementById("si-email")?.focus(); return; }

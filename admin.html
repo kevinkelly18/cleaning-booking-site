@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="robots" content="noindex">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="images/apple-touch.png">
 <title>Kristally Klean · Staff</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
-/* Layout: operations app — top bar with business name + tabs, one working panel below. Cool rinse-water neutrals, cobalt action color, lemon marks "today". */
+/* Layout: operations app. Top bar with business name and tabs, one working panel below. Cool rinse-water neutrals, cobalt action color, lemon marks "today". */
 :root {
   --bg: #f3f6f8;
   --surface: #ffffff;
@@ -410,7 +412,7 @@ a.btn { color: inherit; }
     const c = jobClient(j);
     const staff = (j.staff || []).map(id => `<span class="chip">${esc(empName(id))}</span>`).join("") || `<span class="chip none">No one assigned</span>`;
     return `<button type="button" class="job ${esc(j.status || "scheduled")}" data-act="edit-job" data-id="${esc(j.id)}">
-      <div class="row1"><span class="t">${opts.showDate ? esc(fmtDay(parseYmd(j.date))) + " · " : ""}${esc(fmtTime(j.start))}–${esc(endTime(j))}</span><span class="price">${money(j.price)}</span></div>
+      <div class="row1"><span class="t">${opts.showDate ? esc(fmtDay(parseYmd(j.date))) + " · " : ""}${esc(fmtTime(j.start))} to ${esc(endTime(j))}</span><span class="price">${money(j.price)}</span></div>
       <div class="who">${esc(c?.name || "Unknown client")}</div>
       <div class="meta">${esc(j.service || "")}${j.status === "new" ? ` · <span class="pill new">Online · confirm</span>` : j.status && j.status !== "scheduled" ? ` · <span class="pill ${esc(j.status)}">${esc(j.status)}</span>` : ""}</div>
       ${c?.address ? `<div class="meta addr">${esc(c.address)}</div>` : ""}
@@ -472,7 +474,7 @@ a.btn { color: inherit; }
         const c = j.customer || {};
         return `<div class="panel online">
           <div class="top-row"><h3>${esc(c.name)}</h3><span class="pill new">New</span></div>
-          <div><strong>${esc(fmtDay(parseYmd(j.date)))}</strong> · ${esc(fmtTime(j.start))}–${esc(endTime(j))} · ${esc(j.service)}</div>
+          <div><strong>${esc(fmtDay(parseYmd(j.date)))}</strong> · ${esc(fmtTime(j.start))} to ${esc(endTime(j))} · ${esc(j.service)}</div>
           <div class="note">${esc([c.phone, c.email].filter(Boolean).join(" · "))}</div>
           <div class="note">${esc(c.address)}${c.access ? ` · Entry: ${esc(c.access)}` : ""}</div>
           ${j.notes ? `<div class="note">“${esc(j.notes)}”</div>` : ""}
@@ -574,7 +576,7 @@ a.btn { color: inherit; }
       <div class="section-head">
         <div class="weeknav">
           <button class="btn small" data-act="week" data-d="-7" type="button" aria-label="Previous week">←</button>
-          <span class="label">${esc(S.week.toLocaleDateString(undefined, { month: "short", day: "numeric" }))} – ${esc(end.toLocaleDateString(undefined, { month: "short", day: "numeric" }))}</span>
+          <span class="label">${esc(S.week.toLocaleDateString(undefined, { month: "short", day: "numeric" }))} to ${esc(end.toLocaleDateString(undefined, { month: "short", day: "numeric" }))}</span>
           <button class="btn small" data-act="week" data-d="7" type="button" aria-label="Next week">→</button>
           <button class="btn small" data-act="week" data-d="0" type="button">This week</button>
         </div>
@@ -632,7 +634,7 @@ a.btn { color: inherit; }
       const per = days.map(d => weekShifts.filter(s => s.employeeId === e.id && ymd(new Date(s.in)) === ymd(d)).reduce((a, s) => a + shiftHours(s), 0));
       const tot = per.reduce((a, b) => a + b, 0);
       grandH += tot;
-      return `<tr><td>${esc(e.name)}</td>${per.map(h => `<td class="${h ? "" : "zero"}">${h ? hrs(h) : "–"}</td>`).join("")}<td><strong>${hrs(tot)}</strong></td></tr>`;
+      return `<tr><td>${esc(e.name)}</td>${per.map(h => `<td class="${h ? "" : "zero"}">${h ? hrs(h) : "-"}</td>`).join("")}<td><strong>${hrs(tot)}</strong></td></tr>`;
     }).join("");
 
     return `${exampleBanner()}
@@ -657,7 +659,7 @@ a.btn { color: inherit; }
       <div class="section-head">
         <div><div class="eyebrow">Hours (from the time clock)</div><div class="weeknav">
           <button class="btn small" data-act="tsweek" data-d="-7" type="button" aria-label="Previous week">←</button>
-          <span class="label">${esc(wk0.toLocaleDateString(undefined, { month: "short", day: "numeric" }))} – ${esc(addDays(wk0, 6).toLocaleDateString(undefined, { month: "short", day: "numeric" }))}</span>
+          <span class="label">${esc(wk0.toLocaleDateString(undefined, { month: "short", day: "numeric" }))} to ${esc(addDays(wk0, 6).toLocaleDateString(undefined, { month: "short", day: "numeric" }))}</span>
           <button class="btn small" data-act="tsweek" data-d="7" type="button" aria-label="Next week">→</button>
           <button class="btn small" data-act="tsweek" data-d="0" type="button">This week</button></div></div>
         ${S.canWrite && S.employees.length ? `<button class="btn" data-act="new-shift" type="button">+ Add time entry</button>` : ""}
@@ -701,7 +703,7 @@ a.btn { color: inherit; }
         <div><div class="eyebrow">Pay · ${pct}% to cleaners, ${100 - pct}% to the business</div><h2>Pay for this week</h2></div>
         <div class="weeknav">
           <button class="btn small" data-act="tsweek" data-d="-7" type="button" aria-label="Previous week">←</button>
-          <span class="label">${esc(wk0.toLocaleDateString(undefined, { month: "short", day: "numeric" }))} – ${esc(addDays(wk0, 6).toLocaleDateString(undefined, { month: "short", day: "numeric" }))}</span>
+          <span class="label">${esc(wk0.toLocaleDateString(undefined, { month: "short", day: "numeric" }))} to ${esc(addDays(wk0, 6).toLocaleDateString(undefined, { month: "short", day: "numeric" }))}</span>
           <button class="btn small" data-act="tsweek" data-d="7" type="button" aria-label="Next week">→</button>
           <button class="btn small" data-act="tsweek" data-d="0" type="button">This week</button></div>
       </div>
@@ -715,7 +717,7 @@ a.btn { color: inherit; }
         <details style="margin-top:10px"><summary class="note" style="cursor:pointer">Show each job</summary>
           <div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>Day</th><th>Client</th><th>Job total</th><th>Cleaners</th><th>Each cleaner gets</th><th>Business</th></tr></thead><tbody>
           ${done.map(j => { const price = Number(j.price) || 0, n = (j.staff || []).length, each = n ? price * share / n : 0;
-            return `<tr class="click" data-act="edit-job" data-id="${esc(j.id)}" tabindex="0"><td>${esc(fmtDay(parseYmd(j.date)))}</td><td style="text-align:left">${esc(jobClient(j)?.name || "")}</td><td>${money(price)}</td><td style="text-align:left">${n ? (j.staff || []).map(id => esc(empName(id))).join(", ") : "No one assigned"}</td><td>${n ? money(each) : "–"}</td><td>${money(price - each * n)}</td></tr>`; }).join("")}
+            return `<tr class="click" data-act="edit-job" data-id="${esc(j.id)}" tabindex="0"><td>${esc(fmtDay(parseYmd(j.date)))}</td><td style="text-align:left">${esc(jobClient(j)?.name || "")}</td><td>${money(price)}</td><td style="text-align:left">${n ? (j.staff || []).map(id => esc(empName(id))).join(", ") : "No one assigned"}</td><td>${n ? money(each) : "-"}</td><td>${money(price - each * n)}</td></tr>`; }).join("")}
           </tbody></table></div></details>`
       : `<div class="empty">No finished jobs this week yet. Pay is worked out from jobs marked <strong>Done</strong>.</div>`}`;
   }
@@ -776,7 +778,7 @@ a.btn { color: inherit; }
     <section>
       <div class="section-head"><h3>Every finished job</h3>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-act="csv-jobs" type="button">Download jobs (spreadsheet)</button><button class="btn small" data-act="csv-pay" type="button">Download cleaner pay</button></div></div>
-      ${tbl(["Day", "Client", "Service", "Price", "Cleaners", "Payment"], st.done.map(j => `<tr class="click" data-act="edit-job" data-id="${esc(j.id)}" tabindex="0"><td>${esc(fmtDay(parseYmd(j.date)))}</td><td style="text-align:left">${esc(jobClient(j)?.name || "")}</td><td style="text-align:left">${esc(j.service || "")}</td><td>${money(j.price)}</td><td style="text-align:left">${(j.staff || []).map(id => esc(empName(id))).join(", ") || "–"}</td><td>${j.payment ? esc(PAY_LABEL[j.payment] || j.payment) : `<span class="pill unpaid">Unpaid</span>`}</td></tr>`).join(""))}
+      ${tbl(["Day", "Client", "Service", "Price", "Cleaners", "Payment"], st.done.map(j => `<tr class="click" data-act="edit-job" data-id="${esc(j.id)}" tabindex="0"><td>${esc(fmtDay(parseYmd(j.date)))}</td><td style="text-align:left">${esc(jobClient(j)?.name || "")}</td><td style="text-align:left">${esc(j.service || "")}</td><td>${money(j.price)}</td><td style="text-align:left">${(j.staff || []).map(id => esc(empName(id))).join(", ") || "-"}</td><td>${j.payment ? esc(PAY_LABEL[j.payment] || j.payment) : `<span class="pill unpaid">Unpaid</span>`}</td></tr>`).join(""))}
       <p class="note" style="margin-top:8px">Only jobs marked <strong>Done</strong> count. Downloads open in Excel, Numbers or Google Sheets.</p>
     </section>`;
   }
@@ -835,7 +837,7 @@ a.btn { color: inherit; }
     const clients = [...S.clients].sort((a, c) => a.name.localeCompare(c.name));
 
     return `${exampleBanner()}
-    <div class="section-head"><div><div class="eyebrow">New booking</div><h2>Book a cleaning</h2></div><span class="note">Hours ${esc(fmtTime(bizCfg().open))}–${esc(fmtTime(bizCfg().close))} · ${bizCfg().buffer} min travel between jobs · <button class="link" data-act="rename" type="button">Change</button></span></div>
+    <div class="section-head"><div><div class="eyebrow">New booking</div><h2>Book a cleaning</h2></div><span class="note">Hours ${esc(fmtTime(bizCfg().open))} to ${esc(fmtTime(bizCfg().close))} · ${bizCfg().buffer} min travel between jobs · <button class="link" data-act="rename" type="button">Change</button></span></div>
     ${actives.length ? "" : `<div class="banner info"><span>Add team members under Team &amp; Time first. Open times come from who is working.</span><button class="btn small" data-tab-go="team" type="button">Team &amp; Time</button></div>`}
     <div class="book">
       <div class="panel">
@@ -1107,14 +1109,14 @@ a.btn { color: inherit; }
       openDialog("Business settings", `${field("Business name", `<input name="name" id="b-name" value="${esc(cfg.name)}" placeholder="e.g. Sparkle & Shine Cleaning">`)}
         <div class="grid2">${field("Phone shown to customers", `<input name="phone" id="b-phone" type="tel" value="${esc(cfg.phone)}">`)}${field("Email shown to customers", `<input name="email" id="b-email" type="email" value="${esc(cfg.email)}">`)}</div>
         ${field("Area you serve", `<input name="area" id="b-area" value="${esc(cfg.area)}" placeholder="e.g. Springfield and nearby towns">`)}
-        ${field("Welcome text on the booking site", `<textarea name="intro" id="b-intro" placeholder="Leave empty for the standard text">${esc(cfg.intro)}</textarea>`)}
+        ${field("Optional extra sentence on the home page", `<textarea name="intro" id="b-intro" placeholder="Leave empty to keep the standard welcome">${esc(cfg.intro)}</textarea>`)}
         <div class="grid2">${field("Bookings start at", `<input type="time" name="open" id="b-open" value="${esc(cfg.open)}" step="900">`)}${field("Last job ends by", `<input type="time" name="close" id="b-close" value="${esc(cfg.close)}" step="900">`)}</div>
         <div class="grid2">${field("Travel time between jobs", `<select name="buffer" id="b-buffer">${[0, 15, 30, 45, 60].map(m => `<option value="${m}" ${m === cfg.buffer ? "selected" : ""}>${m} min</option>`).join("")}</select>`)}
         ${field("Offer start times every", `<select name="step" id="b-step">${[15, 30, 60].map(m => `<option value="${m}" ${m === cfg.step ? "selected" : ""}>${m} min</option>`).join("")}</select>`)}</div>
         <div class="grid2">${field("Online bookings need at least", `<select name="minNoticeHours" id="b-notice">${[2, 4, 12, 24, 48, 72].map(h => `<option value="${h}" ${h === cfg.minNoticeHours ? "selected" : ""}>${h} hours notice</option>`).join("")}</select>`)}
         ${field("Customers can book up to", `<select name="maxDaysAhead" id="b-ahead">${[14, 30, 60, 90, 180].map(d => `<option value="${d}" ${d === cfg.maxDaysAhead ? "selected" : ""}>${d} days ahead</option>`).join("")}</select>`)}</div>
         ${field("Cleaner's share of each job (%)", `<input name="cleanerShare" id="b-share" type="number" min="0" max="100" step="1" value="${esc(cfg.cleanerShare)}">`)}
-        ${field("Services (one per line: name | hours | starting price | short description)", `<textarea name="services" id="b-services" rows="6" style="font-family:var(--f-mono);font-size:.85rem">${esc(svcText)}</textarea>`)}
+        ${field("Services (one per line: name | hours | office estimate | short description). Customers see $40 to $60 per hour. This estimate is for the office only.", `<textarea name="services" id="b-services" rows="6" style="font-family:var(--f-mono);font-size:.85rem">${esc(svcText)}</textarea>`)}
         ${field("Questions customers ask (one per line: question | answer)", `<textarea name="faq" id="b-faq" rows="5" style="font-family:var(--f-mono);font-size:.85rem" placeholder="Do I need to supply products? | No, we bring everything we need.">${esc(faqText)}</textarea>`)}`, async fd => {
         if (mins(fd.get("close")) <= mins(fd.get("open"))) return "The end of the day must be later than the start.";
         const services = fd.get("services").split("\n").map(l => l.split("|").map(x => x.trim())).filter(p => p[0])
@@ -1276,7 +1278,8 @@ a.btn { color: inherit; }
           <div class="field"><label for="signinPassword">Password</label><input id="signinPassword" type="password" autocomplete="current-password" required></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary big" type="submit">Sign in</button></div>
         </form>
-        <p class="note">No password yet? <button class="link" data-auth="create" type="button">Create one</button> · <button class="link" data-auth="reset" type="button">Forgot password</button> · <button class="link" data-auth="link" type="button">Email me a sign-in link instead</button></p>
+        <p class="note"><button class="link" data-auth="reset" type="button">Forgot password</button> · <button class="link" data-auth="link" type="button">Email me a sign-in link instead</button></p>
+        <p class="note">There is no public sign-up. The owner adds staff accounts.</p>
         <div style="border-top:1px solid var(--line);padding-top:14px"><button class="btn" id="googleSignIn" type="button">Sign in with Google</button></div>
         <p class="note">Customers: <a href="./">book a cleaning here</a>.</p>`);
     }
@@ -1287,7 +1290,7 @@ a.btn { color: inherit; }
       "auth/user-not-found": "Wrong email or password. Try again, or use Forgot password.",
       "auth/invalid-email": "Enter your full email address.",
       "auth/missing-password": "Enter your password.",
-      "auth/weak-password": "Use at least 6 characters for the password.",
+      "auth/weak-password": "Use at least 12 characters for the password.",
       "auth/too-many-requests": "Too many tries. Wait a few minutes and try again.",
       "auth/operation-not-allowed": "Password sign-in isn't turned on in Firebase yet (Authentication → Sign-in method → Email/Password).",
       "auth/email-already-in-use": "This email already has an account. Use Forgot password to set a password for it.",
@@ -1303,27 +1306,12 @@ a.btn { color: inherit; }
       }
       if (ev.target.id === "createForm") {
         ev.preventDefault();
-        const email = $("#newEmail").value.trim().toLowerCase(), pw = $("#newPassword").value;
-        if (pw !== $("#newPassword2").value) { toast("The two passwords don't match."); return; }
-        const btn = ev.target.querySelector("button[type=submit]"); btn.disabled = true;
-        try {
-          const cred = await auth.createUserWithEmailAndPassword(email, pw);
-          await cred.user.sendEmailVerification({ url: linkTarget });
-        } catch (e) { btn.disabled = false; toast(authMsg(e)); }
+        toast("There is no public sign-up. The owner adds staff accounts.");
       }
     });
     document.addEventListener("click", async ev => {
       const a = ev.target.closest("[data-auth]")?.dataset.auth;
-      if (a === "create") {
-        signInScreen(`<div class="eyebrow">Staff only</div><h2>Create your password</h2>
-          <form id="createForm" class="field" novalidate style="gap:10px">
-            <div class="field"><label for="newEmail">Email the owner gave access to</label><input id="newEmail" type="email" autocomplete="username" value="${esc(formEmail())}" required></div>
-            <div class="field"><label for="newPassword">New password (at least 6 characters)</label><input id="newPassword" type="password" autocomplete="new-password" required></div>
-            <div class="field"><label for="newPassword2">Type it again</label><input id="newPassword2" type="password" autocomplete="new-password" required></div>
-            <div><button class="btn primary big" type="submit">Create password</button></div>
-          </form>
-          <p class="note">We'll send one email to confirm the address is yours. After that you just use your password. <button class="link" id="restartSignIn" type="button">Back to sign in</button></p>`);
-      }
+      if (a === "create") toast("There is no public sign-up. The owner adds staff accounts.");
       if (a === "reset") {
         const email = formEmail();
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast("Type your email in the Email box first."); $("#signinEmail")?.focus(); return; }
@@ -1345,10 +1333,10 @@ a.btn { color: inherit; }
     });
     $("#setPassword").addEventListener("click", () => {
       openDialog("Set your password", `<p class="note">Next time, sign in with ${esc(auth.currentUser?.email || "")} and this password. No email link needed.</p>
-        <div class="field"><label for="pw1">New password (at least 6 characters)</label><input id="pw1" name="pw1" type="password" autocomplete="new-password" required></div>
+        <div class="field"><label for="pw1">New password (at least 12 characters)</label><input id="pw1" name="pw1" type="password" autocomplete="new-password" minlength="12" required></div>
         <div class="field"><label for="pw2">Type it again</label><input id="pw2" name="pw2" type="password" autocomplete="new-password" required></div>`, async fd => {
         const pw = fd.get("pw1");
-        if (pw.length < 6) return "Use at least 6 characters.";
+        if (pw.length < 12) return "Use at least 12 characters.";
         if (pw !== fd.get("pw2")) return "The two passwords don't match.";
         try { await auth.currentUser.updatePassword(pw); toast("Password saved. Use it next time you sign in."); }
         catch (e) { return authMsg(e); }
