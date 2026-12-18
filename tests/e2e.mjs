@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || "playwright");
 const root = new URL("..", import.meta.url).pathname;
 
-const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".ico": "image/x-icon", ".xml": "application/xml", ".txt": "text/plain" };
 const server = createServer((req, res) => {
   const p = join(root, decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/\/$/, "/index.html"));
   try { res.writeHead(200, { "content-type": types[extname(p)] || "text/plain" }); res.end(readFileSync(p)); }
@@ -23,13 +23,14 @@ const env = await initializeTestEnvironment({ projectId: "demo-crew", firestore:
 await env.clearFirestore();
 await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), "staff/owner@example.com"), { role: "owner" }));
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH, args: ["--no-sandbox", "--disable-dev-shm-usage"] } : {});
 const errors = [];
 const page = async () => { const p = await browser.newPage(); p.on("pageerror", e => errors.push(e.message)); return p; };
 const base = "http://localhost:5577/";
 
 async function linkSignIn(p, path, email) {
   await p.goto(base + path + "?emulator");
+  await p.waitForSelector("#si-link, #si-pw");
   if (await p.locator("#si-link").count() === 0) await p.click("[data-si=link]");
   await p.fill("#si-email", email);
   await p.click("#si-link button[type=submit]");
@@ -85,7 +86,7 @@ await cust.selectOption("#f-beds", "3"); await cust.selectOption("#f-baths", "2"
 await cust.selectOption("#f-often", "Every 2 weeks"); await cust.selectOption("#f-pets", "Dog");
 await cust.fill("#f-notes", "Please skip the office.");
 await cust.click("#bookBtn");
-await cust.waitForSelector("text=You're booked, Pat!");
+await cust.waitForSelector("text=Request received, Pat");
 assert.match(await cust.textContent(".done"), new RegExp("at " + pickedTime + " with Maria"), "confirmation shows the booked time");
 await cust.screenshot({ path: "/tmp/claude-0/-home-user-hockey-dashboards/fcf2d72e-4f9c-52c5-a302-1417875de0d9/scratchpad/shot-customer-done.png", fullPage: true });
 
@@ -248,14 +249,17 @@ await staff2.waitForSelector("#me:has-text(\"linkstaff@example.com\")");
 await staff2.waitForSelector(".section-head");
 assert.match(await staff2.textContent("#me"), /linkstaff@example.com/);
 
-// A brand-new password account must confirm its email before it gets in.
+// Public password sign-up is not offered on the staff pages.
 const fresh = await page();
 await fresh.goto(base + "admin.html?emulator");
-await fresh.click("[data-auth=create]");
-await fresh.fill("#newEmail", "newbie@example.com");
-await fresh.fill("#newPassword", "newbie-pass"); await fresh.fill("#newPassword2", "newbie-pass");
-await fresh.click("#createForm button[type=submit]");
-await fresh.waitForSelector("text=Confirm your email");
+await fresh.waitForSelector("#passwordForm");
+assert.equal(await fresh.locator("[data-auth=create]").count(), 0, "admin has no public sign-up");
+assert.match(await fresh.textContent("body"), /no public sign-up/i);
+const teamGate = await page();
+await teamGate.goto(base + "team.html?emulator");
+await teamGate.waitForSelector("#si-pw");
+assert.equal(await teamGate.locator("[data-si=create]").count(), 0, "team has no public sign-up");
+assert.match(await teamGate.textContent("body"), /no public sign-up/i);
 
 // A stranger with an email link gets no data.
 const stranger = await page();

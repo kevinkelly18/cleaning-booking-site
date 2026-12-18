@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Team · Kristally Klean</title>
-<meta name="robots" content="noindex">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="images/apple-touch.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@500&display=swap">
 <link rel="stylesheet" href="css/site.css">
@@ -84,7 +86,7 @@
   db.doc("public/settings").get().then(x => { S.cfg = A.settings(x.exists ? x.data() : null); $("#bizName").textContent = S.cfg.name; render(); }).catch(() => {});
   db.collection("publicCleaners").get().then(q => { q.docs.forEach(d => S.names[d.id] = d.data().name); render(); }).catch(() => {});
 
-  const signIn = SignIn.setup({ auth, show, toast, title: "Team sign-in", intro: "For Kristally Klean cleaners. Use the email the owner gave access to." });
+  const signIn = SignIn.setup({ auth, show, toast, title: "Team sign-in", intro: "For Kristally Klean cleaners. Use the email the owner gave you. There is no public sign-up on this page.", allowRegister: false });
   $("#signOut").addEventListener("click", () => auth.signOut().then(() => location.reload()));
   $("#pwBtn").addEventListener("click", () => { S.pw = !S.pw; render(); if (S.pw) $("#pw1")?.focus(); });
 
@@ -126,7 +128,7 @@
     const sms = `Hi ${first}, it's ${S.emp?.name?.split(/\s+/)[0] || "your cleaner"} from ${S.cfg.name}. I'm on my way and should be there soon!`;
     return `<article class="panel job ${esc(j.status)}">
       <div class="top"><h3>${esc(c.name || "Client")}</h3>${j.status === "done" ? `<span class="pill done">Done</span>` : ""}</div>
-      <div class="when">${opts.showDate ? esc(dayLabel(j.date)) + " · " : ""}${esc(fmtTime(j.start))}–${esc(endTime(j))} · ${esc(j.service || "")}</div>
+      <div class="when">${opts.showDate ? esc(dayLabel(j.date)) + " · " : ""}${esc(fmtTime(j.start))} to ${esc(endTime(j))} · ${esc(j.service || "")}</div>
       ${c.address ? `<div class="addr">${esc(c.address)}</div>` : ""}
       ${c.access ? `<div class="access">Entry: ${esc(c.access)}</div>` : ""}
       ${j.notes ? `<div class="notes">${esc(j.notes)}</div>` : ""}
@@ -157,7 +159,7 @@
 
     show(`
       ${S.pw ? `<form class="panel signin" id="pwForm" novalidate><h2>Set your password</h2><p class="note">Next time, sign in with ${esc(S.me.email)} and this password.</p>
-        <div class="field"><label for="pw1">New password (at least 6 characters)</label><input id="pw1" type="password" autocomplete="new-password"></div>
+        <div class="field"><label for="pw1">New password (at least 12 characters)</label><input id="pw1" type="password" autocomplete="new-password" minlength="12"></div>
         <div class="field"><label for="pw2">Type it again</label><input id="pw2" type="password" autocomplete="new-password"></div>
         <div style="display:flex;gap:8px"><button class="btn primary" type="submit">Save password</button><button class="btn" id="pwCancel" type="button">Cancel</button></div></form>` : ""}
       <section class="panel clock ${open ? "on" : ""}">
@@ -173,7 +175,7 @@
         ${upcoming.length ? `<div class="panel upc">${upcoming.map(j => `<details><summary><span><strong>${esc(dayLabel(j.date))}</strong> · ${esc(fmtTime(j.start))}</span><span class="note">${esc((j.site || j.customer || {}).name || "")} · ${esc(j.service || "")}</span></summary>${jobCard(j)}</details>`).join("")}</div>` : `<div class="empty">Nothing booked for you yet.</div>`}</section>
       <section>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-          <h2>${isThisWeek ? "This week" : esc(wk0.toLocaleDateString(undefined, { month: "short", day: "numeric" })) + " – " + esc(addDays(wk0, 6).toLocaleDateString(undefined, { month: "short", day: "numeric" }))}</h2>
+          <h2>${isThisWeek ? "This week" : esc(wk0.toLocaleDateString(undefined, { month: "short", day: "numeric" })) + " to " + esc(addDays(wk0, 6).toLocaleDateString(undefined, { month: "short", day: "numeric" }))}</h2>
           <div class="weeknav"><button class="btn small" data-act="wk" data-d="-7" type="button" aria-label="Previous week">←</button>${isThisWeek ? "" : `<button class="btn small" data-act="wk" data-d="0" type="button">This week</button>`}<button class="btn small" data-act="wk" data-d="7" type="button" aria-label="Next week">→</button></div>
         </div>
         <div class="stats">
@@ -201,7 +203,7 @@
     if (ev.target.id !== "pwForm") return;
     ev.preventDefault();
     const a = $("#pw1").value, b = $("#pw2").value;
-    if (a.length < 6) return toast("Use at least 6 characters.");
+    if (a.length < 12) return toast("Use at least 12 characters.");
     if (a !== b) return toast("The two passwords don't match.");
     try { await auth.currentUser.updatePassword(a); S.pw = false; render(); toast("Password saved. Use it next time you sign in."); }
     catch (e) { toast(signIn.message(e)); }

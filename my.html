@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>My Bookings · Kristally Klean</title>
-<meta name="robots" content="noindex">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="images/apple-touch.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@500&display=swap">
 <link rel="stylesheet" href="css/site.css">
@@ -57,7 +59,7 @@
   const show = html => { $("#main").innerHTML = html; };
 
   const fb = window.startFirebase();
-  if (!fb) { show(`<div class="banner info">This page isn't connected yet.</div>`); return; }
+  if (!fb) { show(`<div class="banner info"><span>This page is not connected yet. Call or text <a href="tel:+16049285845">604-928-5845</a> or email <a href="mailto:krista0509@hotmail.com">krista0509@hotmail.com</a>.</span></div>`); return; }
   const db = fb.db, auth = firebase.auth();
   const S = { cfg: A.settings(null), names: {}, jobs: [], email: "", asking: null };
 

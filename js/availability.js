@@ -9,12 +9,16 @@
 (function (root) {
   const HOLD = 15;
   const DEFAULT_DAYS = [1, 2, 3, 4, 5, 6];
+  // Customers are quoted $40 to $60 per hour, depending on the job.
+  // `from` is only an office estimate (hours at the $40 low end) so confirming
+  // a request in the dashboard starts from a real number. The public site does
+  // not show these figures as flat "from" prices.
   const DEFAULT_SERVICES = [
-    { name: "Standard clean", hours: 2, from: 120 },
-    { name: "Deep clean", hours: 4, from: 240 },
-    { name: "Move-in / move-out", hours: 5, from: 300 },
-    { name: "Office / commercial", hours: 2.5, from: 150 },
-    { name: "Windows", hours: 2, from: 110 },
+    { name: "Standard clean", hours: 2, from: 80, desc: "Regular upkeep for kitchens, bathrooms, floors, and dusting." },
+    { name: "Deep clean", hours: 4, from: 160, desc: "A slower, more detailed clean when the home needs extra attention." },
+    { name: "Move-in / move-out", hours: 5, from: 200, desc: "For moving day, including inside cabinets, appliances, and empty rooms." },
+    { name: "Office / commercial", hours: 2.5, from: 100, desc: "Small offices and other commercial spaces." },
+    { name: "Windows", hours: 2, from: 80, desc: "Interior window glass, frames, and sills." },
   ];
 
   const pad = n => String(n).padStart(2, "0");
@@ -27,8 +31,12 @@
     const s = raw || {};
     const services = Array.isArray(s.services) && s.services.length ? s.services : DEFAULT_SERVICES;
     return {
-      name: s.name || "Kristally Klean", phone: s.phone || "", email: s.email || "", area: s.area || "", intro: s.intro || "",
-      open: s.open || "08:00", close: s.close || "18:00",
+      name: s.name || "Kristally Klean",
+      phone: s.phone || "604-928-5845",
+      email: s.email || "krista0509@hotmail.com",
+      area: s.area || "Langley, BC and nearby communities",
+      intro: s.intro || "",
+      open: s.open || "08:00", close: s.close || "17:00",
       buffer: Number.isFinite(Number(s.buffer)) ? Number(s.buffer) : 30,
       step: Number(s.step) || 30,
       minNoticeHours: Number.isFinite(Number(s.minNoticeHours)) ? Number(s.minNoticeHours) : 24,
@@ -36,6 +44,8 @@
       cleanerShare: Number.isFinite(Number(s.cleanerShare)) && s.cleanerShare !== "" && s.cleanerShare != null ? Number(s.cleanerShare) : 80,
       services,
       faq: Array.isArray(s.faq) ? s.faq.filter(x => x && x.q) : [],
+      // Real reviews only. Empty until a customer review is added in Firestore.
+      reviews: Array.isArray(s.reviews) ? s.reviews.filter(x => x && String(x.text || "").trim() && String(x.name || "").trim()) : [],
     };
   }
 

@@ -1,0 +1,15 @@
+# Kristally Klean public site on GitHub Pages.
+# Private staff and customer account pages should not be indexed.
+# Both path styles are listed so this works on the project URL and at a domain root.
+
+User-agent: *
+Allow: /
+
+Disallow: /admin.html
+Disallow: /team.html
+Disallow: /my.html
+Disallow: /cleaning-booking-site/admin.html
+Disallow: /cleaning-booking-site/team.html
+Disallow: /cleaning-booking-site/my.html
+
+Sitemap: https://kevinkelly18.github.io/cleaning-booking-site/sitemap.xml
