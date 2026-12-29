@@ -87,6 +87,8 @@ header.site .name {
 .lede { font-size: 1.12rem; max-width: 46ch; color: var(--fg); }
 .cta-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .cta-row .btn { min-height: 44px; }
+.hero-email { margin: 12px 0 0; color: var(--muted); font-size: .95rem; overflow-wrap: anywhere; }
+.hero-email a { color: var(--accent); font-weight: 700; }
 .trust-list { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 6px; }
 .trust-list li { display: flex; gap: 8px; align-items: flex-start; color: var(--muted); font-size: .95rem; }
 .trust-list b { color: var(--fg); font-weight: 700; }
@@ -227,10 +229,12 @@ img { max-width: 100%; height: auto; }
 .review { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; display: grid; gap: 8px; }
 .review blockquote { margin: 0; }
 .review figcaption { color: var(--muted); font-size: .85rem; font-weight: 700; }
+#reviews .cta-row, #googleReview { margin-top: 14px; }
+#googleReview .btn, #reviews .cta-row .btn { white-space: normal; text-align: center; }
 
 footer { border-top: 1px solid var(--line); padding-block: 22px 28px; font-size: .85rem; color: var(--muted); margin-top: 28px; }
 footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
-footer a { color: var(--muted); }
+footer a { color: var(--muted); overflow-wrap: anywhere; }
 .foot-links { display: flex; gap: 14px; flex-wrap: wrap; }
 
 .mobile-cta {

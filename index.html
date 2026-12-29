@@ -35,7 +35,20 @@
   "url": "https://kevinkelly18.github.io/cleaning-booking-site/",
   "image": "https://kevinkelly18.github.io/cleaning-booking-site/images/og.jpg",
   "telephone": "+1-604-928-5845",
-  "email": "krista0509@hotmail.com",
+  "email": "kristallyklean@gmail.com",
+  "contactPoint": [
+    {
+      "@type": "ContactPoint",
+      "contactType": "customer service",
+      "telephone": "+1-604-928-5845",
+      "email": "kristallyklean@gmail.com"
+    },
+    {
+      "@type": "ContactPoint",
+      "contactType": "customer service",
+      "email": "krista0509@hotmail.com"
+    }
+  ],
   "priceRange": "$40 to $60 per hour",
   "currenciesAccepted": "CAD",
   "description": "Family-run house cleaning in Langley, BC. A team of 4 cleaners. $40 to $60 per hour, depending on the job. If something is missed, they come back and fix it at no extra charge.",
@@ -123,7 +136,9 @@
         <a class="btn primary big" href="#book">Request a time</a>
         <a class="btn big" data-contact="tel" href="tel:+16049285845">Call <span data-fill="phone">604-928-5845</span></a>
         <a class="btn big" data-contact="sms" href="sms:+16049285845?body=Hi%20Kristally%20Klean%2C%20I%20would%20like%20a%20quote%20for%20a%20cleaning.">Text us</a>
+        <a class="btn big" data-contact="mail" href="mailto:kristallyklean@gmail.com?subject=Cleaning%20quote%20request">Email</a>
       </div>
+      <p class="hero-email">Email <a data-contact="mail" href="mailto:kristallyklean@gmail.com?subject=Cleaning%20quote%20request"><span data-fill="email">kristallyklean@gmail.com</span></a> or <a data-contact="mail2" href="mailto:krista0509@hotmail.com?subject=Cleaning%20quote%20request"><span data-fill="email2">krista0509@hotmail.com</span></a>.</p>
       <ul class="trust-list">
         <li><span class="mark" aria-hidden="true">1</span><span><b>$40 to $60 per hour</b>, depending on the job. We confirm the price before the visit.</span></li>
         <li><span class="mark" aria-hidden="true">2</span><span><b>Monday to Saturday</b>, 8:00 am to 5:00 pm. Closed Sunday.</span></li>
@@ -171,7 +186,7 @@
     <h2>Request a time</h2>
     <p class="intro">Choose a service, a day, and a cleaner if you have a preference. Sending the form does not confirm the visit. Kevin or Krista will text or call you to confirm the time and the price. You can also <a href="my.html">see your bookings</a> later with the same email.</p>
     <div id="app"><div class="empty">Loading open times…</div></div>
-    <noscript><div class="panel quote-fallback"><h3>Request a quote or a booking</h3><p>The calendar needs JavaScript. Call or text <a href="tel:+16049285845">604-928-5845</a>, or email <a href="mailto:krista0509@hotmail.com">krista0509@hotmail.com</a>.</p></div></noscript>
+    <noscript><div class="panel quote-fallback"><h3>Request a quote or a booking</h3><p>The calendar needs JavaScript. Call or text <a href="tel:+16049285845">604-928-5845</a>, or email <a href="mailto:kristallyklean@gmail.com">kristallyklean@gmail.com</a> or <a href="mailto:krista0509@hotmail.com">krista0509@hotmail.com</a>.</p></div></noscript>
   </section>
 
   <section class="wrap band" id="area">
@@ -243,8 +258,10 @@
 
   <!--
     Reviews stay hidden until a real customer review exists.
-    Add them in Firestore at public/settings as:
+    Turn the section on in js/config.js by adding real items to window.SITE_REVIEWS.
+    You can also add them in Firestore at public/settings as:
     reviews: [{ "name": "First name", "text": "What they wrote", "area": "Willoughby" }]
+    Paste the Google review link in window.GOOGLE_REVIEW_URL in js/config.js.
     Do not add reviews, stars, or quotes that were not actually given.
   -->
   <section id="reviews" hidden></section>
@@ -265,7 +282,7 @@
     </details>
     <details>
       <summary>How do I book?</summary>
-      <p>Use the form on this page, call or text <a href="tel:+16049285845">604-928-5845</a>, or email <a href="mailto:krista0509@hotmail.com">krista0509@hotmail.com</a>. The form sends a booking request. It is not an automatic confirmation. Kevin or Krista will confirm by text or phone.</p>
+      <p>Use the form on this page, call or text <a href="tel:+16049285845">604-928-5845</a>, or email <a href="mailto:kristallyklean@gmail.com">kristallyklean@gmail.com</a> or <a href="mailto:krista0509@hotmail.com">krista0509@hotmail.com</a>. The form sends a booking request. It is not an automatic confirmation. Kevin or Krista will confirm by text or phone.</p>
     </details>
     <details>
       <summary>Do I need to be home?</summary>
@@ -281,7 +298,7 @@
     </details>
     <details>
       <summary>How do I change or cancel?</summary>
-      <p>Call or text 604-928-5845, or email krista0509@hotmail.com. If you already sent a request, you can also sign in at <a href="my.html">My bookings</a> with the same email and ask to change or cancel. We confirm the change by text or phone.</p>
+      <p>Call or text 604-928-5845, or email <a href="mailto:kristallyklean@gmail.com">kristallyklean@gmail.com</a> or <a href="mailto:krista0509@hotmail.com">krista0509@hotmail.com</a>. If you already sent a request, you can also sign in at <a href="my.html">My bookings</a> with the same email and ask to change or cancel. We confirm the change by text or phone.</p>
     </details>
     <details>
       <summary>When do I pay?</summary>
@@ -310,13 +327,16 @@
         <h3>Kevin and Krista Kelly</h3>
         <div>Call: <a data-contact="tel" href="tel:+16049285845"><span data-fill="phone">604-928-5845</span></a></div>
         <div>Text: <a data-contact="sms" href="sms:+16049285845?body=Hi%20Kristally%20Klean%2C%20I%20would%20like%20a%20quote%20for%20a%20cleaning."><span data-fill="phone">604-928-5845</span></a></div>
-        <div>Email: <a data-contact="mail" href="mailto:krista0509@hotmail.com?subject=Cleaning%20quote%20request"><span data-fill="email">krista0509@hotmail.com</span></a></div>
+        <div>Email: <a data-contact="mail" href="mailto:kristallyklean@gmail.com?subject=Cleaning%20quote%20request"><span data-fill="email">kristallyklean@gmail.com</span></a></div>
+        <div>Email: <a data-contact="mail2" href="mailto:krista0509@hotmail.com?subject=Cleaning%20quote%20request"><span data-fill="email2">krista0509@hotmail.com</span></a></div>
         <p class="note">Please do not send door codes, lockbox codes, or alarm codes until your booking is confirmed.</p>
         <div class="cta-row">
           <a class="btn primary" data-contact="tel" href="tel:+16049285845">Call</a>
           <a class="btn" data-contact="sms" href="sms:+16049285845?body=Hi%20Kristally%20Klean%2C%20I%20would%20like%20a%20quote%20for%20a%20cleaning.">Text</a>
-          <a class="btn" data-contact="mail" href="mailto:krista0509@hotmail.com?subject=Cleaning%20quote%20request">Email</a>
+          <a class="btn" data-contact="mail" href="mailto:kristallyklean@gmail.com?subject=Cleaning%20quote%20request">Email</a>
         </div>
+        <p class="note">You can also email <a data-contact="mail2" href="mailto:krista0509@hotmail.com?subject=Cleaning%20quote%20request"><span data-fill="email2">krista0509@hotmail.com</span></a>.</p>
+        <div class="cta-row" id="googleReview" hidden></div>
       </div>
       <div class="panel">
         <h3>Hours</h3>
@@ -336,6 +356,8 @@
     <a href="my.html">My bookings</a>
     <a href="#contact">Contact</a>
     <a data-contact="tel" href="tel:+16049285845"><span data-fill="phone">604-928-5845</span></a>
+    <a data-contact="mail" href="mailto:kristallyklean@gmail.com?subject=Cleaning%20quote%20request"><span data-fill="email">kristallyklean@gmail.com</span></a>
+    <a data-contact="mail2" href="mailto:krista0509@hotmail.com?subject=Cleaning%20quote%20request"><span data-fill="email2">krista0509@hotmail.com</span></a>
   </span>
 </div></footer>
 
@@ -382,16 +404,19 @@
 
   function contactLinks() {
     const phone = S.cfg.phone || "604-928-5845";
-    const email = S.cfg.email || "krista0509@hotmail.com";
-    return { phone, email, tel: telHref(phone), sms: smsHref(phone), mail: mailHref(email) };
+    const email = S.cfg.email || "kristallyklean@gmail.com";
+    const emailAlt = S.cfg.emailAlt || "krista0509@hotmail.com";
+    return { phone, email, emailAlt, tel: telHref(phone), sms: smsHref(phone), mail: mailHref(email), mailAlt: mailHref(emailAlt) };
   }
   function applyContact() {
     const c = contactLinks();
     document.querySelectorAll("[data-contact=tel]").forEach(a => { a.href = c.tel; });
     document.querySelectorAll("[data-contact=sms]").forEach(a => { a.href = c.sms; });
     document.querySelectorAll("[data-contact=mail]").forEach(a => { a.href = c.mail; });
+    document.querySelectorAll("[data-contact=mail2]").forEach(a => { a.href = c.mailAlt; });
     document.querySelectorAll("[data-fill=phone]").forEach(el => { el.textContent = c.phone; });
     document.querySelectorAll("[data-fill=email]").forEach(el => { el.textContent = c.email; });
+    document.querySelectorAll("[data-fill=email2]").forEach(el => { el.textContent = c.emailAlt; });
   }
   function quotePanel(lead) {
     const c = contactLinks();
@@ -401,6 +426,7 @@
         <a class="btn" data-contact="sms" href="${esc(c.sms)}">Text <span data-fill="phone">${esc(c.phone)}</span></a>
         <a class="btn" data-contact="mail" href="${esc(c.mail)}">Email <span data-fill="email">${esc(c.email)}</span></a>
       </div>
+      <p class="note">You can also email <a data-contact="mail2" href="${esc(c.mailAlt)}"><span data-fill="email2">${esc(c.emailAlt)}</span></a>.</p>
       <p class="note">Monday to Saturday, 8:00 am to 5:00 pm. Closed Sunday. Kevin or Krista will reply by text or phone to confirm a time and a price. Please do not send door codes, lockbox codes, or alarm codes until the booking is confirmed.</p></div>`;
   }
   function renderServices() {
@@ -408,12 +434,41 @@
     box.innerHTML = S.cfg.services.map(x => `<a class="service-card" href="#book" data-act="svc" data-name="${esc(x.name)}" aria-pressed="${x.name === S.service}">
       <strong>${esc(x.name)}</strong>${x.desc ? `<span class="desc">${esc(x.desc)}</span>` : ""}<span>About ${esc(x.hours)} hours</span><span class="price">${RATE}</span></a>`).join("");
   }
+  function realReviews() {
+    const fromFile = Array.isArray(window.SITE_REVIEWS) ? window.SITE_REVIEWS : [];
+    const fromCfg = Array.isArray(S.cfg.reviews) ? S.cfg.reviews : [];
+    const seen = new Set();
+    return [...fromFile, ...fromCfg].filter(x => {
+      if (!x || !String(x.text || "").trim() || !String(x.name || "").trim()) return false;
+      const key = String(x.name).trim() + "\n" + String(x.text).trim();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+  function googleReviewUrl() {
+    const url = String(window.GOOGLE_REVIEW_URL || "").trim();
+    return /^https?:\/\//i.test(url) ? url : "";
+  }
+  function googleReviewButton() {
+    const url = googleReviewUrl();
+    if (!url) return "";
+    return `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Leave us a Google review</a>`;
+  }
+  function renderGoogleReview() {
+    const box = $("#googleReview"); if (!box) return;
+    const btn = googleReviewButton();
+    if (!btn) { box.hidden = true; box.innerHTML = ""; return; }
+    box.hidden = false;
+    box.innerHTML = btn;
+  }
   function renderReviews() {
     const section = $("#reviews"); if (!section) return;
-    const list = S.cfg.reviews || [];
+    const list = realReviews();
     if (!list.length) { section.hidden = true; section.innerHTML = ""; return; }
     section.hidden = false;
-    section.innerHTML = `<div class="wrap band"><p class="eyebrow">From customers</p><h2>Reviews</h2><div class="review-grid">${list.map(r => `<figure class="review"><blockquote>${esc(r.text)}</blockquote><figcaption>${esc(r.name)}${r.area ? ` · ${esc(r.area)}` : ""}</figcaption></figure>`).join("")}</div></div>`;
+    const btn = googleReviewButton();
+    section.innerHTML = `<div class="wrap band"><p class="eyebrow">From customers</p><h2>Reviews</h2><div class="review-grid">${list.map(r => `<figure class="review"><blockquote>${esc(r.text)}</blockquote><figcaption>${esc(r.name)}${r.area ? ` · ${esc(r.area)}` : ""}</figcaption></figure>`).join("")}</div>${btn ? `<div class="cta-row">${btn}</div>` : ""}</div>`;
   }
   function renderExtraFaq() {
     const box = $("#extraFaq"); if (!box) return;
@@ -436,6 +491,7 @@
     applyContact();
     renderServices();
     renderReviews();
+    renderGoogleReview();
     renderExtraFaq();
     const foot = $("#foot"); if (foot) foot.textContent = `© ${new Date().getFullYear()} ${c.name}. Family-run cleaning in Langley, BC.`;
     const ld = document.getElementById("local-business");
@@ -445,6 +501,10 @@
         data.name = c.name;
         data.telephone = telHref(c.phone).replace(/^tel:/, "");
         data.email = c.email;
+        data.contactPoint = [
+          { "@type": "ContactPoint", contactType: "customer service", telephone: data.telephone, email: c.email },
+          { "@type": "ContactPoint", contactType: "customer service", email: c.emailAlt },
+        ];
         ld.textContent = JSON.stringify(data);
       } catch (e) {}
     }
@@ -537,7 +597,7 @@
             <input id="f-hp" data-f="hp" name="kk_hp" tabindex="-1" autocomplete="off" value="${esc(f.hp || "")}">
           </div>
           <div><button class="btn primary big" type="submit" id="bookBtn" ${ready && !S.busy ? "" : "disabled"}>${S.busy ? "Sending request..." : slot ? `Request ${esc(A.parseYmd(S.date).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))} at ${esc(fmtTime(S.start))}` : "Pick a time to request"}</button></div>
-          <p class="note">${RATE}, depending on the job. Sending this form requests the time. Kevin or Krista will confirm by text or phone, including the price. It is not confirmed until they reply. Prefer to talk now? Call or text <a data-contact="tel" href="${esc(c.tel)}">${esc(c.phone)}</a> or email <a data-contact="mail" href="${esc(c.mail)}">${esc(c.email)}</a>.</p>
+          <p class="note">${RATE}, depending on the job. Sending this form requests the time. Kevin or Krista will confirm by text or phone, including the price. It is not confirmed until they reply. Prefer to talk now? Call or text <a data-contact="tel" href="${esc(c.tel)}">${esc(c.phone)}</a> or email <a data-contact="mail" href="${esc(c.mail)}">${esc(c.email)}</a> or <a data-contact="mail2" href="${esc(c.mailAlt)}">${esc(c.emailAlt)}</a>.</p>
         </form>
       </div>
     </div>`;
@@ -568,7 +628,7 @@
         <div><span>Rate</span><span>${RATE}, depending on the job</span></div>
         <div><span>Request number</span><span style="font-family:var(--f-mono)">${esc(d.id.slice(0, 8).toUpperCase())}</span></div>
       </div></div>
-      <p class="note">See this request, or ask to change it, at <a href="my.html">My bookings</a> by signing in with ${esc(d.email)}. To reach us directly, call or text <a data-contact="tel" href="${esc(c.tel)}">${esc(c.phone)}</a> or email <a data-contact="mail" href="${esc(c.mail)}">${esc(c.email)}</a>. Please do not send door codes until the visit is confirmed.</p>
+      <p class="note">See this request, or ask to change it, at <a href="my.html">My bookings</a> by signing in with ${esc(d.email)}. To reach us directly, call or text <a data-contact="tel" href="${esc(c.tel)}">${esc(c.phone)}</a> or email <a data-contact="mail" href="${esc(c.mail)}">${esc(c.email)}</a> or <a data-contact="mail2" href="${esc(c.mailAlt)}">${esc(c.emailAlt)}</a>. Please do not send door codes until the visit is confirmed.</p>
       <div class="actions"><a class="btn primary" href="${url}" download="cleaning-${esc(d.date)}.ics">Add the requested time to my calendar</a><button class="btn" data-act="again" type="button">Request another time</button></div>
     </section>`;
     applyContact();

@@ -12,6 +12,22 @@ window.FIREBASE_CONFIG = {
   appId: "1:827986917812:web:c18c7b334d6872d25a5ae1",
 };
 
+/*
+ * Homepage reviews. Leave this list empty until a real customer review exists.
+ * To turn the Reviews section on, add real reviews only, for example:
+ *   window.SITE_REVIEWS = [
+ *     { name: "First name", text: "What they wrote", area: "Willoughby" }
+ *   ];
+ * Do not add sample, placeholder, invented, or star-rated reviews.
+ */
+window.SITE_REVIEWS = [];
+
+/*
+ * Google review URL. The "Leave us a Google review" button shows when this is set.
+ * Leave this empty to hide the button.
+ */
+window.GOOGLE_REVIEW_URL = "https://g.page/r/CbIDSxa7Z3y1EBI/review";
+
 /* Shared start-up used by both pages. */
 window.startFirebase = function () {
   const cfg = window.FIREBASE_CONFIG;

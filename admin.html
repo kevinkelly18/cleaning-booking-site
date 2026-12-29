@@ -1124,9 +1124,11 @@ a.btn { color: inherit; }
         const faq = fd.get("faq").split("\n").map(l => l.split("|")).filter(p => p[0].trim() && p.length > 1)
           .map(([q, ...a]) => ({ q: q.trim().slice(0, 200), a: a.join("|").trim().slice(0, 600) }));
         if (!services.length) return "Add at least one service.";
+        const prev = S.biz || {};
         await guard(S.db.doc("public/settings").set({ name: fd.get("name").trim(), phone: fd.get("phone").trim(), email: fd.get("email").trim(), area: fd.get("area").trim(), intro: fd.get("intro").trim(),
           open: fd.get("open"), close: fd.get("close"), buffer: Number(fd.get("buffer")), step: Number(fd.get("step")),
-          minNoticeHours: Number(fd.get("minNoticeHours")), maxDaysAhead: Number(fd.get("maxDaysAhead")), cleanerShare: Math.min(100, Math.max(0, Number(fd.get("cleanerShare")) || 0)), services, faq }), "Settings saved");
+          minNoticeHours: Number(fd.get("minNoticeHours")), maxDaysAhead: Number(fd.get("maxDaysAhead")), cleanerShare: Math.min(100, Math.max(0, Number(fd.get("cleanerShare")) || 0)), services, faq,
+          ...(Array.isArray(prev.reviews) ? { reviews: prev.reviews } : {}) }), "Settings saved");
       });
       return;
     }

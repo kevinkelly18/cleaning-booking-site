@@ -33,7 +33,8 @@
     return {
       name: s.name || "Kristally Klean",
       phone: s.phone || "604-928-5845",
-      email: s.email || "krista0509@hotmail.com",
+      email: (!s.email || String(s.email).trim().toLowerCase() === "krista0509@hotmail.com") ? "kristallyklean@gmail.com" : String(s.email).trim(),
+      emailAlt: "krista0509@hotmail.com",
       area: s.area || "Langley, BC and nearby communities",
       intro: s.intro || "",
       open: s.open || "08:00", close: s.close || "17:00",
