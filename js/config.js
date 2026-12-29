@@ -23,11 +23,10 @@ window.FIREBASE_CONFIG = {
 window.SITE_REVIEWS = [];
 
 /*
- * Paste the Google review URL here after the Google Business Profile exists.
- * Example: window.GOOGLE_REVIEW_URL = "https://g.page/r/YOUR-LINK/review";
- * Leave this empty to hide the "Leave us a Google review" button.
+ * Google review URL. The "Leave us a Google review" button shows when this is set.
+ * Leave this empty to hide the button.
  */
-window.GOOGLE_REVIEW_URL = "";
+window.GOOGLE_REVIEW_URL = "https://g.page/r/CbIDSxa7Z3y1EBI/review";
 
 /* Shared start-up used by both pages. */
 window.startFirebase = function () {
