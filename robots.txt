@@ -12,4 +12,4 @@ Disallow: /cleaning-booking-site/admin.html
 Disallow: /cleaning-booking-site/team.html
 Disallow: /cleaning-booking-site/my.html
 
-Sitemap: https://kevinkelly18.github.io/cleaning-booking-site/sitemap.xml
+Sitemap: https://kristallyklean.github.io/cleaning-booking-site/sitemap.xml
