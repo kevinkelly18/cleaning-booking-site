@@ -44,6 +44,7 @@ test("public defaults match the Langley business facts", () => {
   assert.equal(d.open, "08:00");
   assert.equal(d.close, "17:00");
   assert.deepEqual(d.reviews, []);
+  assert.deepEqual(A.settings({ reviews: [{ name: "", text: "Nope" }, { name: "Pat", text: "" }] }).reviews, []);
   assert.ok(d.services.length >= 4);
   assert.ok(d.services.every(s => s.from === s.hours * 40));
 });

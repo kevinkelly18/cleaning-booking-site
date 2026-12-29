@@ -258,8 +258,10 @@
 
   <!--
     Reviews stay hidden until a real customer review exists.
-    Add them in Firestore at public/settings as:
+    Turn the section on in js/config.js by adding real items to window.SITE_REVIEWS.
+    You can also add them in Firestore at public/settings as:
     reviews: [{ "name": "First name", "text": "What they wrote", "area": "Willoughby" }]
+    Paste the Google review link in window.GOOGLE_REVIEW_URL in js/config.js.
     Do not add reviews, stars, or quotes that were not actually given.
   -->
   <section id="reviews" hidden></section>
@@ -334,6 +336,7 @@
           <a class="btn" data-contact="mail" href="mailto:kristallyklean@gmail.com?subject=Cleaning%20quote%20request">Email</a>
         </div>
         <p class="note">You can also email <a data-contact="mail2" href="mailto:krista0509@hotmail.com?subject=Cleaning%20quote%20request"><span data-fill="email2">krista0509@hotmail.com</span></a>.</p>
+        <div class="cta-row" id="googleReview" hidden></div>
       </div>
       <div class="panel">
         <h3>Hours</h3>
@@ -431,12 +434,41 @@
     box.innerHTML = S.cfg.services.map(x => `<a class="service-card" href="#book" data-act="svc" data-name="${esc(x.name)}" aria-pressed="${x.name === S.service}">
       <strong>${esc(x.name)}</strong>${x.desc ? `<span class="desc">${esc(x.desc)}</span>` : ""}<span>About ${esc(x.hours)} hours</span><span class="price">${RATE}</span></a>`).join("");
   }
+  function realReviews() {
+    const fromFile = Array.isArray(window.SITE_REVIEWS) ? window.SITE_REVIEWS : [];
+    const fromCfg = Array.isArray(S.cfg.reviews) ? S.cfg.reviews : [];
+    const seen = new Set();
+    return [...fromFile, ...fromCfg].filter(x => {
+      if (!x || !String(x.text || "").trim() || !String(x.name || "").trim()) return false;
+      const key = String(x.name).trim() + "\n" + String(x.text).trim();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+  function googleReviewUrl() {
+    const url = String(window.GOOGLE_REVIEW_URL || "").trim();
+    return /^https?:\/\//i.test(url) ? url : "";
+  }
+  function googleReviewButton() {
+    const url = googleReviewUrl();
+    if (!url) return "";
+    return `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Leave us a Google review</a>`;
+  }
+  function renderGoogleReview() {
+    const box = $("#googleReview"); if (!box) return;
+    const btn = googleReviewButton();
+    if (!btn) { box.hidden = true; box.innerHTML = ""; return; }
+    box.hidden = false;
+    box.innerHTML = btn;
+  }
   function renderReviews() {
     const section = $("#reviews"); if (!section) return;
-    const list = S.cfg.reviews || [];
+    const list = realReviews();
     if (!list.length) { section.hidden = true; section.innerHTML = ""; return; }
     section.hidden = false;
-    section.innerHTML = `<div class="wrap band"><p class="eyebrow">From customers</p><h2>Reviews</h2><div class="review-grid">${list.map(r => `<figure class="review"><blockquote>${esc(r.text)}</blockquote><figcaption>${esc(r.name)}${r.area ? ` · ${esc(r.area)}` : ""}</figcaption></figure>`).join("")}</div></div>`;
+    const btn = googleReviewButton();
+    section.innerHTML = `<div class="wrap band"><p class="eyebrow">From customers</p><h2>Reviews</h2><div class="review-grid">${list.map(r => `<figure class="review"><blockquote>${esc(r.text)}</blockquote><figcaption>${esc(r.name)}${r.area ? ` · ${esc(r.area)}` : ""}</figcaption></figure>`).join("")}</div>${btn ? `<div class="cta-row">${btn}</div>` : ""}</div>`;
   }
   function renderExtraFaq() {
     const box = $("#extraFaq"); if (!box) return;
@@ -459,6 +491,7 @@
     applyContact();
     renderServices();
     renderReviews();
+    renderGoogleReview();
     renderExtraFaq();
     const foot = $("#foot"); if (foot) foot.textContent = `© ${new Date().getFullYear()} ${c.name}. Family-run cleaning in Langley, BC.`;
     const ld = document.getElementById("local-business");

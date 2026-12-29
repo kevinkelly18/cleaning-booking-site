@@ -229,6 +229,8 @@ img { max-width: 100%; height: auto; }
 .review { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; display: grid; gap: 8px; }
 .review blockquote { margin: 0; }
 .review figcaption { color: var(--muted); font-size: .85rem; font-weight: 700; }
+#reviews .cta-row, #googleReview { margin-top: 14px; }
+#googleReview .btn, #reviews .cta-row .btn { white-space: normal; text-align: center; }
 
 footer { border-top: 1px solid var(--line); padding-block: 22px 28px; font-size: .85rem; color: var(--muted); margin-top: 28px; }
 footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
