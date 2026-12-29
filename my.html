@@ -59,7 +59,7 @@
   const show = html => { $("#main").innerHTML = html; };
 
   const fb = window.startFirebase();
-  if (!fb) { show(`<div class="banner info"><span>This page is not connected yet. Call or text <a href="tel:+16049285845">604-928-5845</a> or email <a href="mailto:krista0509@hotmail.com">krista0509@hotmail.com</a>.</span></div>`); return; }
+  if (!fb) { show(`<div class="banner info"><span>This page is not connected yet. Call or text <a href="tel:+16049285845">604-928-5845</a> or email <a href="mailto:kristallyklean@gmail.com">kristallyklean@gmail.com</a> or <a href="mailto:krista0509@hotmail.com">krista0509@hotmail.com</a>.</span></div>`); return; }
   const db = fb.db, auth = firebase.auth();
   const S = { cfg: A.settings(null), names: {}, jobs: [], email: "", asking: null };
 

@@ -38,7 +38,9 @@ test("public defaults match the Langley business facts", () => {
   const d = A.settings(null);
   assert.equal(d.name, "Kristally Klean");
   assert.equal(d.phone, "604-928-5845");
-  assert.equal(d.email, "krista0509@hotmail.com");
+  assert.equal(d.email, "kristallyklean@gmail.com");
+  assert.equal(d.emailAlt, "krista0509@hotmail.com");
+  assert.equal(A.settings({ email: "krista0509@hotmail.com" }).email, "kristallyklean@gmail.com");
   assert.equal(d.open, "08:00");
   assert.equal(d.close, "17:00");
   assert.deepEqual(d.reviews, []);
