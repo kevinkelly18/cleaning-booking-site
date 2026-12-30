@@ -28,6 +28,18 @@ window.SITE_REVIEWS = [];
  */
 window.GOOGLE_REVIEW_URL = "https://g.page/r/CbIDSxa7Z3y1EBI/review";
 
+/*
+ * Google Analytics 4 measurement ID (looks like "G-XXXXXXXXXX").
+ * Leave empty for no tracking at all. See README "Analytics and Search Console".
+ */
+window.GA_MEASUREMENT_ID = "";
+
+/*
+ * Google Search Console verification token (the content value from the
+ * HTML-tag verification method). Leave empty to skip. See README.
+ */
+window.GOOGLE_SITE_VERIFICATION = "";
+
 /* Shared start-up used by both pages. */
 window.startFirebase = function () {
   const cfg = window.FIREBASE_CONFIG;
