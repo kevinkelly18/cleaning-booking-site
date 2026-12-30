@@ -155,7 +155,7 @@
   <section class="wrap" aria-label="How booking works">
     <div class="how">
       <article><b>1</b><strong>Tell us what you need</strong><span>Pick a service and a time, or call or text 604-928-5845.</span></article>
-      <article><b>2</b><strong>We confirm it with you</strong><span>The form sends a request. Kevin or Krista confirm the time and price by text or phone.</span></article>
+      <article><b>2</b><strong>We confirm it with you</strong><span>Request online when the calendar is open, or call, text, or email. Kevin or Krista confirm the time and price by text or phone.</span></article>
       <article><b>3</b><strong>We clean, then you check</strong><span>You pay after the job. If we miss something, we come back and fix it.</span></article>
     </div>
   </section>
@@ -184,7 +184,7 @@
 
   <section class="wrap band" id="book">
     <h2>Request a time</h2>
-    <p class="intro">Choose a service, a day, and a cleaner if you have a preference. Sending the form does not confirm the visit. Kevin or Krista will text or call you to confirm the time and the price. You can also <a href="my.html">see your bookings</a> later with the same email.</p>
+    <p class="intro">When online booking is open, choose a service, a day, and a cleaner if you have a preference. If the calendar is not open, call, text, or email instead. Either way, a request does not confirm the visit — Kevin or Krista will text or call you to confirm the time and the price. You can also <a href="my.html">see your bookings</a> later with the same email.</p>
     <div id="app"><div class="empty">Loading open times…</div></div>
     <noscript><div class="panel quote-fallback"><h3>Request a quote or a booking</h3><p>The calendar needs JavaScript. Call or text <a href="tel:+16049285845">604-928-5845</a>, or email <a href="mailto:kristallyklean@gmail.com">kristallyklean@gmail.com</a> or <a href="mailto:krista0509@hotmail.com">krista0509@hotmail.com</a>.</p></div></noscript>
   </section>
@@ -282,7 +282,7 @@
     </details>
     <details>
       <summary>How do I book?</summary>
-      <p>Use the form on this page, call or text <a href="tel:+16049285845">604-928-5845</a>, or email <a href="mailto:kristallyklean@gmail.com">kristallyklean@gmail.com</a> or <a href="mailto:krista0509@hotmail.com">krista0509@hotmail.com</a>. The form sends a booking request. It is not an automatic confirmation. Kevin or Krista will confirm by text or phone.</p>
+      <p>When online booking is open, use the form on this page. You can also call or text <a href="tel:+16049285845">604-928-5845</a>, or email <a href="mailto:kristallyklean@gmail.com">kristallyklean@gmail.com</a> or <a href="mailto:krista0509@hotmail.com">krista0509@hotmail.com</a>. A request is not an automatic confirmation. Kevin or Krista will confirm by text or phone.</p>
     </details>
     <details>
       <summary>Do I need to be home?</summary>
@@ -298,7 +298,11 @@
     </details>
     <details>
       <summary>How do I change or cancel?</summary>
-      <p>Call or text 604-928-5845, or email <a href="mailto:kristallyklean@gmail.com">kristallyklean@gmail.com</a> or <a href="mailto:krista0509@hotmail.com">krista0509@hotmail.com</a>. If you already sent a request, you can also sign in at <a href="my.html">My bookings</a> with the same email and ask to change or cancel. We confirm the change by text or phone.</p>
+      <p>Please let us know as soon as you can. Call or text 604-928-5845, or email <a href="mailto:kristallyklean@gmail.com">kristallyklean@gmail.com</a> or <a href="mailto:krista0509@hotmail.com">krista0509@hotmail.com</a>. If you already sent a request, you can also sign in at <a href="my.html">My bookings</a> with the same email and ask to change or cancel. Kevin or Krista will confirm the change by text or phone.</p>
+    </details>
+    <details>
+      <summary>What do you do with the information I send?</summary>
+      <p>We use what you send in the booking form — your name, phone, email, address, and notes about the home — to give you a quote, book and confirm your cleaning, and contact you about it. The cleaner assigned to your visit can see the address and entry notes they need for that job. We do not sell your information. Please do not send door codes, lockbox codes, or alarm codes until Kevin or Krista have confirmed your booking.</p>
     </details>
     <details>
       <summary>When do I pay?</summary>
@@ -314,7 +318,7 @@
     </details>
     <details>
       <summary>Do you have reviews yet?</summary>
-      <p>Not yet, and we do not have a Google, Facebook, or Instagram page yet. We will not put testimonials or star ratings on this site until they are real.</p>
+      <p>We are not showing reviews on this site yet. We will only add testimonials here once they are real reviews from real customers — no invented quotes or star ratings. If we have cleaned for you, you can leave us a Google review using the "Leave us a Google review" button in the <a href="#contact">Contact</a> section below. Thank you.</p>
     </details>
     <div id="extraFaq" hidden></div>
   </section>
@@ -394,7 +398,7 @@
   const S = {
     cfg: A.settings(null), cleaners: [], taken: new Set(), holdsReady: false,
     month: null, service: null, date: null, start: null, cleaner: "any",
-    form: { name: "", phone: "", email: "", address: "", access: "", notes: "", beds: "", baths: "", often: "One-time", pets: "No pets", hp: "" },
+    form: { name: "", phone: "", email: "", address: "", access: "", notes: "", beds: "", baths: "", often: "One-time", pets: "No pets", leadSource: "", hp: "" },
     busy: false, done: null,
   };
   const n0 = new Date(); S.month = new Date(n0.getFullYear(), n0.getMonth(), 1);
@@ -478,7 +482,31 @@
     box.hidden = false;
     box.innerHTML = items.map(x => `<details><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join("");
   }
+  // Analytics and Search Console stay off until the owner fills in js/config.js.
+  function loadAnalytics() {
+    if (window.__kkAnalyticsLoaded) return;
+    window.__kkAnalyticsLoaded = true;
+    const verify = String(window.GOOGLE_SITE_VERIFICATION || "").trim();
+    if (/^[A-Za-z0-9_-]+$/.test(verify)) {
+      const meta = document.createElement("meta");
+      meta.name = "google-site-verification";
+      meta.content = verify;
+      document.head.appendChild(meta);
+    }
+    const gaId = String(window.GA_MEASUREMENT_ID || "").trim();
+    if (/^G-[A-Za-z0-9]+$/.test(gaId)) {
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function () { window.dataLayer.push(arguments); };
+      window.gtag("js", new Date());
+      window.gtag("config", gaId);
+      const script = document.createElement("script");
+      script.async = true;
+      script.src = "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(gaId);
+      document.head.appendChild(script);
+    }
+  }
   function renderHeader() {
+    loadAnalytics();
     const c = S.cfg;
     document.title = `House Cleaning in Langley, BC | ${c.name}`;
     const name = $("#bizName"); if (name) name.textContent = c.name;
@@ -589,6 +617,7 @@
             <div class="field"><label for="f-often">How often?</label><select id="f-often" data-f="often">${["One-time", "Every week", "Every 2 weeks", "Every 4 weeks", "Not sure yet"].map(v => `<option ${v === f.often ? "selected" : ""}>${v}</option>`).join("")}</select></div>
             <div class="field"><label for="f-pets">Pets at home?</label><select id="f-pets" data-f="pets">${["No pets", "Dog", "Cat", "Dog and cat", "Other pets"].map(v => `<option ${v === f.pets ? "selected" : ""}>${v}</option>`).join("")}</select></div>
           </div>
+          <div class="field"><label for="f-lead">How did you hear about us? (optional)</label><select id="f-lead" data-f="leadSource"><option value="">Choose...</option>${["Google", "Referral", "Facebook or Instagram", "Yelp", "Returning client", "Other", "Prefer not to say"].map(v => `<option ${v === f.leadSource ? "selected" : ""}>${v}</option>`).join("")}</select></div>
           <p class="code-warn">Do not enter door codes, lockbox codes, or alarm codes until Kevin or Krista have confirmed your booking.</p>
           <div class="field"><label for="f-access">How should we get in? (optional)</label><input id="f-access" data-f="access" value="${esc(f.access)}" placeholder="I will be home" maxlength="300"></div>
           <div class="field"><label for="f-notes">Anything we should know? (optional)</label><textarea id="f-notes" data-f="notes" maxlength="800" placeholder="Rooms to focus on, products to avoid, parking">${esc(f.notes)}</textarea></div>
@@ -664,7 +693,7 @@
       const holds = A.holdIds(c.id, date, start, blocks);
       const batch = db.batch();
       batch.set(ref, {
-        source: "online", status: "new", date: date, start: A.hm(start), startMin: start, duration: Number(s.hours), blockMins: blocks,
+        source: "online", leadSource: f.leadSource || "", status: "new", date: date, start: A.hm(start), startMin: start, duration: Number(s.hours), blockMins: blocks,
         service: s.name, staff: [c.id], notes: bookingNotes(f), holds, createdAt: firebase.firestore.FieldValue.serverTimestamp(),
         customer: { name: f.name.trim(), phone: f.phone.trim(), email: f.email.trim(), address: f.address.trim(), access: f.access.trim() },
         ...(withEmail ? { clientEmail: f.email.trim().toLowerCase() } : {}),

@@ -52,15 +52,29 @@ You only do this once. After that you add staff from inside the app (Team & Time
 Sign in to `admin.html`, then:
 1. **Settings** (next to the business name): name, phone, email, service area, booking hours, travel time between jobs, how much notice customers must give, and your **services with hours and starting prices**.
 2. **Team & Time → Add team member** for each cleaner, with the days and hours they work. Only their first name is shown to customers.
-3. Open your booking site and make a test booking. It appears at the top of **Today** in Crew HQ under "New online bookings". Click **Confirm** (adds them as a client) or **Decline** (frees the time).
+3. **Open online booking:** the public calendar stays closed (call/text/email fallback card) until at least one cleaner is published. In **Team & Time**, add each cleaner (or open their name → Edit), tick the days they work, set their available hours, make sure **Currently working for us** is ticked, and Save. Saving syncs them to the public site (first name and hours only). Reload the booking site — services, days, times, and cleaners should now be selectable. If the fallback card still shows, no cleaner is active yet.
+4. Make a test booking with a clearly labelled name (for example "Test — please ignore"). It appears at the top of **Today** under "New online bookings". Click **Confirm** (adds them as a client) or **Decline** (frees the time), then delete the test client/job so it does not skew your numbers.
 
 ## Using your own domain (optional)
 Buy a domain (e.g. from Namecheap or Cloudflare), then follow GitHub's guide: Settings → Pages → Custom domain. Add the same domain under Firebase Authentication → Authorized domains.
 
+## Analytics and Search Console (optional, off by default)
+
+Nothing is tracked until the owner fills these in. Both live in **`js/config.js`**:
+
+- **Google Analytics 4:** create a GA4 property for the site, copy its measurement ID (looks like `G-XXXXXXXXXX`), and set `window.GA_MEASUREMENT_ID` to it. The public page then loads Google's tag; leave it empty (`""`) for no tracking at all.
+- **Google Search Console:** add the site as a URL-prefix property, choose the **HTML tag** verification method, and copy only the `content="..."` token into `window.GOOGLE_SITE_VERIFICATION`. The page adds the verification meta tag when it is set. Then submit `sitemap.xml` in Search Console.
+
+After changing `js/config.js`, publish the site again and check the live page.
+
 ## Good to know
 - **Privacy:** customers can only see business info, cleaners' first names and which times are taken. They can't see other customers, bookings, pay rates or timesheets. Only people on your staff list can.
 - **Spam:** anyone with the link can make a booking, the same as any online booking form. You confirm every online booking before it counts, and declining one frees the time. If spam becomes a problem, Firebase App Check (reCAPTCHA) can be added.
-- **Notifications:** Crew HQ shows new bookings live while it's open, but it doesn't send texts or emails. A Firebase "Trigger Email" extension or a Zapier hookup can add that later (needs the paid Blaze plan for extensions).
+- **Notifications:** the dashboard shows new bookings live while it's open, and the **Today** tab can turn on browser notifications for new online bookings while that page stays open in the browser. It still doesn't send texts or emails, and nothing alerts you when the dashboard is closed — check **Today** each morning. A Firebase "Trigger Email" extension or a Zapier hookup can add email alerts later (needs the paid Blaze plan for extensions).
+- **Lead source:** the booking form asks "How did you hear about us?" (optional). The answer shows on the new online booking and is saved on the client record when you confirm, so you can see whether Google, referrals, or anything else is bringing people in.
+- **Review asks:** the **Today** tab lists recent finished-and-paid clients with a one-tap text that thanks them, links the Google review page (set in `js/config.js`), and asks for referrals. Tapping marks the job as asked so nobody gets asked twice by accident. Reviews only appear on the public site once real ones are added — never invent them.
+- **Backup:** **Money → Download full backup (JSON)** saves clients, team, jobs, time entries, and business settings in one file. It contains personal data (names, addresses, entry notes) — store it somewhere private and never email it around. Do this monthly, and before any big change. (The dashboard loads the most recent 1,000 jobs and time entries, so the backup covers what is loaded.)
+- **Money numbers:** "Business keeps" is finished-job revenue minus cleaner pay only. Supplies, travel, fees, and tax are not subtracted, so it is not profit.
 - **Payments** aren't collected online; prices are estimates you confirm.
 
 ## For developers

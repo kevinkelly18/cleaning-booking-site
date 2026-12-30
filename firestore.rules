@@ -63,8 +63,10 @@ service cloud.firestore {
       let parts = d.date.split('-');
       let day = timestamp.date(int(parts[0]), int(parts[1]), int(parts[2]));
       let last = d.holds.size() - 1;
-      return d.keys().hasOnly(['source', 'status', 'date', 'start', 'startMin', 'duration', 'blockMins',
+      return d.keys().hasOnly(['source', 'leadSource', 'status', 'date', 'start', 'startMin', 'duration', 'blockMins',
                                'service', 'staff', 'customer', 'notes', 'holds', 'createdAt', 'clientEmail'])
+        && d.get('leadSource', '') in ['', 'Google', 'Referral', 'Facebook or Instagram', 'Yelp',
+                                       'Returning client', 'Other', 'Prefer not to say']
         && d.get('clientEmail', '') == d.customer.email.lower()
         && d.source == 'online' && d.status == 'new'
         && d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')

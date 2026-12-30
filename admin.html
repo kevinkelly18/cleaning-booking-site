@@ -255,7 +255,7 @@ a.btn { color: inherit; }
 </head>
 <body>
 
-<header class="top">
+<header class="top" id="topBar" hidden>
   <div class="wrap">
     <div class="brand"><h1 id="bizName">Kristally Klean</h1><button class="rename" data-act="rename" type="button">Settings</button></div>
     <span class="clock" id="nowClock"></span>
@@ -445,13 +445,18 @@ a.btn { color: inherit; }
   function exampleBanner() { return ""; }
 
   // Link an online booking to an existing client with the same phone or email, or add them as a new client.
-  async function clientFromCustomer(cu) {
+  async function clientFromCustomer(cu, leadSource) {
     const digits = x => String(x || "").replace(/\D/g, "");
     const match = S.clients.find(c => (cu.phone && digits(c.phone) && digits(c.phone) === digits(cu.phone)) || (cu.email && c.email && c.email.toLowerCase() === cu.email.toLowerCase()));
-    if (match) return match.id;
+    if (match) {
+      if (leadSource && !match.sourceDetail) {
+        await guard(S.db.doc("clients/" + match.id).update({ sourceDetail: leadSource, updatedAt: new Date().toISOString() }));
+      }
+      return match.id;
+    }
     const now = new Date().toISOString();
     try {
-      const ref = await S.db.collection("clients").add({ name: cu.name, phone: cu.phone, email: cu.email, address: cu.address, access: cu.access, rate: "", frequency: "", notes: "", source: "online", createdAt: now, updatedAt: now });
+      const ref = await S.db.collection("clients").add({ name: cu.name, phone: cu.phone, email: cu.email, address: cu.address, access: cu.access, rate: "", frequency: "", notes: "", source: "online", sourceDetail: leadSource || "", createdAt: now, updatedAt: now });
       return ref.id;
     } catch (e) { await guard(Promise.reject(e)); return null; }
   }
@@ -477,6 +482,7 @@ a.btn { color: inherit; }
           <div><strong>${esc(fmtDay(parseYmd(j.date)))}</strong> · ${esc(fmtTime(j.start))} to ${esc(endTime(j))} · ${esc(j.service)}</div>
           <div class="note">${esc([c.phone, c.email].filter(Boolean).join(" · "))}</div>
           <div class="note">${esc(c.address)}${c.access ? ` · Entry: ${esc(c.access)}` : ""}</div>
+          ${j.leadSource ? `<div class="note">Heard about us: ${esc(j.leadSource)}</div>` : ""}
           ${j.notes ? `<div class="note">“${esc(j.notes)}”</div>` : ""}
           <div class="chips">${(j.staff || []).map(id => `<span class="chip">${esc(empName(id))}</span>`).join("")}</div>
           <div class="actions"><button class="btn ok small" data-act="accept-online" data-id="${esc(j.id)}" type="button">Confirm</button>
@@ -525,6 +531,42 @@ a.btn { color: inherit; }
       }).join("")}${jobs.length > 12 ? `<p class="note">${jobs.length - 12} more in the Money tab.</p>` : ""}</div>`;
   }
 
+  function reviewAskPanel() {
+    const url = String(window.GOOGLE_REVIEW_URL || "").trim();
+    if (!/^https?:\/\//i.test(url) || !S.canWrite) return "";
+    const biz = bizCfg().name;
+    const cutoff = ymd(addDays(new Date(), -45));
+    const seen = new Set();
+    const jobs = S.jobs
+      .filter(j => j.status === "done" && j.payment && j.date >= cutoff)
+      .sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start))
+      .filter(j => {
+        const c = jobClient(j);
+        const key = j.clientId || String(c?.phone || "").replace(/\D/g, "");
+        if (!c?.phone || !key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 8);
+    if (!jobs.length) return "";
+    return `<div class="section-head"><div><div class="eyebrow">Finished and paid</div><h2>Ask for a review</h2></div></div>
+      <div class="panel" style="margin-bottom:24px">${jobs.map(j => {
+        const c = jobClient(j);
+        const msg = `Hi ${firstName(c?.name)}, thank you for choosing ${biz}! If you were happy with your clean, a Google review would mean a lot to our small family business: ${url} And if a friend or neighbour needs a cleaner, we would love the referral. Thank you!`;
+        return `<div class="payrow"><div><div class="who">${esc(c?.name || "Client")}</div><div class="note">${esc(fmtDay(parseYmd(j.date)))} · ${esc(j.service || "")}${j.reviewAskedAt ? " · ✓ asked" : ""}</div></div>
+          <div class="actions"><a class="btn small ${j.reviewAskedAt ? "" : "primary"}" data-act="review-ask" data-id="${esc(j.id)}" href="${esc(smsHref(c.phone, msg))}">${j.reviewAskedAt ? "Text again" : "Text review ask"}</a></div></div>`;
+      }).join("")}
+      <p class="note" style="margin-top:8px">One ask per client, from their most recent finished and paid job in the last 45 days. Tapping marks it asked so nobody gets asked twice by accident.</p></div>`;
+  }
+
+  function alertsPanel() {
+    if (!("Notification" in window) || Notification.permission === "granted") return "";
+    if (Notification.permission === "denied") {
+      return `<div class="banner info" style="margin-bottom:16px"><span>New-booking alerts are blocked in this browser. You can allow notifications for this site in your browser settings. Either way, new bookings show here while this page is open — no text or email is sent.</span></div>`;
+    }
+    return `<div class="banner info" style="margin-bottom:16px"><span><strong>Get alerted to new online bookings</strong> while this page is open. This is a browser notification only — it does not send a text or email.</span><button class="btn small" data-act="enable-notifications" type="button">Turn on alerts</button></div>`;
+  }
+
   function viewOverview() {
     const now = new Date(), today = ymd(now);
     const wk0 = mondayOf(now), wk1 = addDays(wk0, 7);
@@ -537,7 +579,7 @@ a.btn { color: inherit; }
     const unassigned = live.filter(j => j.date >= today && j.status === "scheduled" && !(j.staff || []).length).length;
     const upcoming = live.filter(j => j.date > today && j.status === "scheduled").sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).slice(0, 6);
 
-    return `${requestsPanel()}${onlinePanel()}
+    return `${alertsPanel()}${requestsPanel()}${onlinePanel()}
     <section>
       <div class="section-head"><div><div class="eyebrow">${esc(now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))}</div><h2>Today at a glance</h2></div>
       ${S.canWrite ? `<button class="btn primary" data-act="new-job" data-date="${today}" type="button">+ Book a job</button>` : ""}</div>
@@ -559,6 +601,7 @@ a.btn { color: inherit; }
       <section>
         ${remindersPanel()}
         ${unpaidPanel()}
+        ${reviewAskPanel()}
         <div class="section-head"><h2>On the clock</h2><button class="link" data-tab-go="team" type="button">Team &amp; Time →</button></div>
         <div class="list">${onClock.length ? onClock.map(s => `<div class="panel emp"><div class="top-row"><h3>${esc(empName(s.employeeId))}</h3><span class="pill on">Working</span></div><div class="since">In at ${esc(fmtClock(new Date(s.in)))} · ${hrs(shiftHours(s))} h so far</div></div>`).join("") : `<div class="empty">No one is clocked in.</div>`}</div>
       </section>
@@ -596,7 +639,7 @@ a.btn { color: inherit; }
   function clientCards() {
     const q = S.q.trim().toLowerCase();
     const today = ymd(new Date());
-    const list = S.clients.filter(c => !q || [c.name, c.address, c.phone, c.email].join(" ").toLowerCase().includes(q))
+    const list = S.clients.filter(c => !q || [c.name, c.address, c.phone, c.email, c.sourceDetail].join(" ").toLowerCase().includes(q))
       .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
     if (!S.clients.length) return `<div class="empty">No clients yet. Add your first client to start booking jobs for them.</div>`;
     if (!list.length) return `<div class="empty">No clients match “${esc(S.q)}”.</div>`;
@@ -607,6 +650,7 @@ a.btn { color: inherit; }
         <h3>${esc(c.name)}</h3>
         ${c.address ? `<div class="line">${esc(c.address)}</div>` : ""}
         ${c.phone || c.email ? `<div class="line">${esc([c.phone, c.email].filter(Boolean).join(" · "))}</div>` : ""}
+        ${c.sourceDetail ? `<div class="line">Heard about us: ${esc(c.sourceDetail)}</div>` : ""}
         ${c.access ? `<div class="access">Entry: ${esc(c.access)}</div>` : ""}
         <div class="next">${next ? `Next visit <strong>${esc(fmtDay(parseYmd(next.date)))}</strong> at ${esc(fmtTime(next.start))}` : `<span class="note">No visit booked</span>`} · <span class="note">${visits} completed</span></div>
       </button>`;
@@ -758,6 +802,7 @@ a.btn { color: inherit; }
         <div class="stat"><div class="v">${money(st.revenue - st.payouts)}</div><div class="l">business keeps</div></div>
         <div class="stat"><div class="v">${money(st.revenue - st.collected)}</div><div class="l">still unpaid</div></div>
       </div>
+      <p class="note" style="margin-top:8px">"Business keeps" is finished-job revenue minus cleaner pay only. It does not subtract supplies, travel, fees, or tax, so it is not profit.</p>
       ${upcoming ? `<p class="note" style="margin-top:8px">Plus ${money(upcoming)} of jobs still scheduled this month.</p>` : ""}
     </section>
     <section class="panel">
@@ -777,15 +822,22 @@ a.btn { color: inherit; }
     </div>
     <section>
       <div class="section-head"><h3>Every finished job</h3>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-act="csv-jobs" type="button">Download jobs (spreadsheet)</button><button class="btn small" data-act="csv-pay" type="button">Download cleaner pay</button></div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-act="csv-jobs" type="button">Download jobs (spreadsheet)</button><button class="btn small" data-act="csv-pay" type="button">Download cleaner pay</button><button class="btn small" data-act="backup-json" type="button">Download full backup (JSON)</button></div></div>
       ${tbl(["Day", "Client", "Service", "Price", "Cleaners", "Payment"], st.done.map(j => `<tr class="click" data-act="edit-job" data-id="${esc(j.id)}" tabindex="0"><td>${esc(fmtDay(parseYmd(j.date)))}</td><td style="text-align:left">${esc(jobClient(j)?.name || "")}</td><td style="text-align:left">${esc(j.service || "")}</td><td>${money(j.price)}</td><td style="text-align:left">${(j.staff || []).map(id => esc(empName(id))).join(", ") || "-"}</td><td>${j.payment ? esc(PAY_LABEL[j.payment] || j.payment) : `<span class="pill unpaid">Unpaid</span>`}</td></tr>`).join(""))}
-      <p class="note" style="margin-top:8px">Only jobs marked <strong>Done</strong> count. Downloads open in Excel, Numbers or Google Sheets.</p>
+      <p class="note" style="margin-top:8px">Only jobs marked <strong>Done</strong> count. Spreadsheet downloads open in Excel, Numbers or Google Sheets.</p>
+      <p class="note" style="margin-top:8px"><strong>Full backup:</strong> one JSON file with clients, team, jobs, time entries, and business settings as loaded here. It contains personal data (names, addresses, entry notes) — store it somewhere private, like a password-protected folder, and do not email it around.</p>
     </section>`;
   }
 
   function downloadCsv(name, rows) {
     const cell = v => { const t = String(v ?? ""); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
     const blob = new Blob(["\ufeff" + rows.map(r => r.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  function downloadJson(name, data) {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
@@ -937,7 +989,7 @@ a.btn { color: inherit; }
       let clientId = fd.get("clientId");
       if (!clientId) return "Choose a client for this job.";
       if (!fd.get("date")) return "Pick a date for this job.";
-      if (clientId === "__online") { clientId = await clientFromCustomer(job.customer); if (!clientId) return "Couldn't save the customer. Try again."; }
+      if (clientId === "__online") { clientId = await clientFromCustomer(job.customer, job.leadSource); if (!clientId) return "Couldn't save the customer. Try again."; }
       const cl = byId(S.clients, clientId);
       const body = {
         clientId, date: fd.get("date"), start: fd.get("start") || "09:00", duration: Number(fd.get("duration")) || 2,
@@ -982,6 +1034,8 @@ a.btn { color: inherit; }
       const body = { name, phone: fd.get("phone").trim(), email: fd.get("email").trim(), address: fd.get("address").trim(), access: fd.get("access").trim(),
         rate: fd.get("rate") === "" ? "" : Number(fd.get("rate")), frequency: fd.get("frequency"), notes: fd.get("notes").trim(), updatedAt: new Date().toISOString() };
       if (c.example) body.example = true;
+      if (c.source) body.source = c.source;
+      if (c.sourceDetail) body.sourceDetail = c.sourceDetail;
       if (isNew) await guard(S.db.collection("clients").add({ ...body, createdAt: body.updatedAt }), "Client added");
       else {
         await guard(S.db.doc("clients/" + c.id).set({ ...body, createdAt: c.createdAt || body.updatedAt }), "Client saved");
@@ -1074,6 +1128,25 @@ a.btn { color: inherit; }
     if (act === "tsweek") { S.tsWeek = el.dataset.d === "0" ? mondayOf(new Date()) : addDays(S.tsWeek, Number(el.dataset.d)); return render(); }
     if (act === "mmonth") { const m = S.moneyMonth, d = Number(el.dataset.d); S.moneyMonth = d ? new Date(m.getFullYear(), m.getMonth() + d, 1) : new Date(new Date().getFullYear(), new Date().getMonth(), 1); return render(); }
     if (act === "remind" && S.db && S.canWrite) { S.db.doc("jobs/" + id).update({ remindedAt: new Date().toISOString() }).catch(() => {}); return; }
+    if (act === "review-ask" && S.db && S.canWrite) { S.db.doc("jobs/" + id).update({ reviewAskedAt: new Date().toISOString() }).catch(() => {}); return; }
+    if (act === "enable-notifications") {
+      if (!("Notification" in window)) { toast("This browser does not support notifications."); return; }
+      try {
+        const permission = await Notification.requestPermission();
+        toast(permission === "granted" ? "Alerts on. New online bookings will notify you while this page is open." : "Alerts not turned on. New bookings will still show here while this page is open.");
+      } catch (e) { toast("Alerts could not be turned on in this browser."); }
+      return render();
+    }
+    if (act === "backup-json" && S.db) {
+      downloadJson(`kristally-klean-backup-${ymd(new Date())}.json`, {
+        exportedAt: new Date().toISOString(),
+        note: "Kristally Klean backup. Contains personal data — store privately.",
+        businessSettings: S.biz || null,
+        clients: S.clients, employees: S.employees, jobs: S.jobs, shifts: S.shifts,
+      });
+      toast("Backup downloaded. It contains personal data — store it privately.");
+      return;
+    }
     if (act === "csv-jobs" || act === "csv-pay") {
       const st = monthStats(S.moneyMonth), tag = ymd(S.moneyMonth).slice(0, 7);
       if (act === "csv-jobs") downloadCsv(`jobs-${tag}.csv`, [["Date", "Start", "Client", "Service", "Price", "Cleaners", "Each cleaner gets", "Business keeps", "Payment", "Paid on"],
@@ -1166,7 +1239,7 @@ a.btn { color: inherit; }
     if (act === "accept-online") {
       const j = byId(S.jobs, id); if (!j) return;
       el.disabled = true;
-      const clientId = j.clientId || await clientFromCustomer(j.customer);
+      const clientId = j.clientId || await clientFromCustomer(j.customer, j.leadSource);
       if (!clientId) { el.disabled = false; return; }
       const cl = byId(S.clients, clientId);
       await guard(S.db.doc("jobs/" + j.id).update({ clientId, ...siteFields({ clientId }), status: "scheduled", price: Number(j.price) || Number(cl?.rate) || SERVICE_FROM[j.service] || 0, updatedAt: new Date().toISOString() }),
@@ -1272,6 +1345,7 @@ a.btn { color: inherit; }
       }
     }
     function showSignIn() {
+      $("#topBar").hidden = true;
       $("#me").textContent = ""; $("#signOut").hidden = true; $("#setPassword").hidden = true;
       signInScreen(`<div class="eyebrow">Staff only</div><h2>Sign in to Kristally Klean</h2>
         <p>Use the email address the owner gave access to.</p>
@@ -1332,6 +1406,7 @@ a.btn { color: inherit; }
         try { await auth.currentUser.sendEmailVerification({ url: linkTarget }); toast("Sent. Check your inbox and Junk folder."); } catch (e) { toast(authMsg(e)); }
       }
       if (a === "verified") { await auth.currentUser.reload(); await auth.currentUser.getIdToken(true); location.reload(); }
+      if (a === "signout") { await auth.signOut(); location.reload(); }
     });
     $("#setPassword").addEventListener("click", () => {
       openDialog("Set your password", `<p class="note">Next time, sign in with ${esc(auth.currentUser?.email || "")} and this password. No email link needed.</p>
@@ -1367,18 +1442,37 @@ a.btn { color: inherit; }
       if (!staff || !staff.exists) {
         if (!u.emailVerified) {
           signInScreen(`<h2>Confirm your email</h2><p>We sent an email to <strong>${esc(email)}</strong>. Open it and tap the link to confirm the address is yours. You only do this once. Check Junk if it's not in your inbox.</p>
-            <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-auth="verified" type="button">I've confirmed it</button><button class="btn" data-auth="resend-verify" type="button">Send it again</button></div>`);
+            <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-auth="verified" type="button">I've confirmed it</button><button class="btn" data-auth="resend-verify" type="button">Send it again</button><button class="btn" data-auth="signout" type="button">Sign out</button></div>`);
           return;
         }
         signInScreen(`<h2>This account doesn't have access</h2><p><strong>${esc(email)}</strong> isn't on the staff list. Ask the owner to add it under Team &amp; Time → Staff access.</p>
-          <p class="note">Setting up for the first time? In the Firebase console, open Firestore Database, create a collection named <code>staff</code> with a document whose ID is <code>${esc(email)}</code> and a field <code>role</code> = <code>owner</code>. Then reload this page.</p>`);
+          <p class="note">Setting up for the first time? In the Firebase console, open Firestore Database, create a collection named <code>staff</code> with a document whose ID is <code>${esc(email)}</code> and a field <code>role</code> = <code>owner</code>. Then reload this page.</p>
+          <div><button class="btn" data-auth="signout" type="button">Sign out</button></div>`);
         return;
       }
       S.role = staff.data().role || "staff";
       if (S.role === "cleaner") { location.replace("team.html" + location.search); return; }
       S.db = db;
+      $("#topBar").hidden = false;
       $("#main").innerHTML = `<div class="banner info">Loading your jobs, clients and timesheets…</div>`;
+      let seenOnlineIds = null;
+      const notifyNewBookings = docs => {
+        const fresh = docs.filter(d => d.data().status === "new");
+        if (seenOnlineIds === null) { seenOnlineIds = new Set(fresh.map(d => d.id)); return; }
+        const arrived = fresh.filter(d => !seenOnlineIds.has(d.id));
+        fresh.forEach(d => seenOnlineIds.add(d.id));
+        if (!arrived.length || !("Notification" in window) || Notification.permission !== "granted") return;
+        arrived.slice(0, 3).forEach(d => {
+          const j = d.data();
+          try {
+            new Notification("New online booking — Kristally Klean", {
+              body: `${j.customer?.name || "A customer"} · ${j.service || "Cleaning"} · ${j.date || ""} ${j.start || ""}. Open the dashboard to confirm.`,
+            });
+          } catch (e) {}
+        });
+      };
       const sub = (name, q) => q.onSnapshot(snap => {
+        if (name === "jobs") notifyNewBookings(snap.docs);
         S[name] = snap.docs.map(d => ({ id: d.id, ...d.data() }));
         S.loaded[name] = true; render();
       }, e => { console.error(e); S.loaded[name] = true; render(); });
