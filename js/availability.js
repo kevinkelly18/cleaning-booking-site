@@ -27,6 +27,18 @@
   const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   const parseYmd = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
 
+  function cleanReview(x) {
+    if (!x || !String(x.text || "").trim() || !String(x.name || "").trim()) return null;
+    const out = { name: String(x.name).trim().slice(0, 80), text: String(x.text).trim().slice(0, 800) };
+    const area = String(x.area || "").trim().slice(0, 80);
+    const date = String(x.date || "").trim().slice(0, 40);
+    const stars = Number(x.stars);
+    if (area) out.area = area;
+    if (date) out.date = date;
+    if (Number.isInteger(stars) && stars >= 1 && stars <= 5) out.stars = stars;
+    return out;
+  }
+
   function settings(raw) {
     const s = raw || {};
     const services = Array.isArray(s.services) && s.services.length ? s.services : DEFAULT_SERVICES;
@@ -46,7 +58,7 @@
       services,
       faq: Array.isArray(s.faq) ? s.faq.filter(x => x && x.q) : [],
       // Real reviews only. Empty until a customer review is added in Firestore.
-      reviews: Array.isArray(s.reviews) ? s.reviews.filter(x => x && String(x.text || "").trim() && String(x.name || "").trim()) : [],
+      reviews: Array.isArray(s.reviews) ? s.reviews.map(cleanReview).filter(Boolean) : [],
     };
   }
 

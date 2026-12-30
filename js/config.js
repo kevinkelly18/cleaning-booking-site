@@ -18,7 +18,11 @@ window.FIREBASE_CONFIG = {
  *   window.SITE_REVIEWS = [
  *     { name: "First name", text: "What they wrote", area: "Willoughby" }
  *   ];
- * Do not add sample, placeholder, invented, or star-rated reviews.
+ * Optional fields: date (as the customer wrote it, or YYYY-MM-DD) and stars
+ * (1 to 5, only if that customer actually gave a rating).
+ * You can also add, edit, or remove reviews in admin.html. Those save to
+ * Firestore at public/settings without changing the other business settings.
+ * Do not add sample, placeholder, invented, or made-up star ratings.
  */
 window.SITE_REVIEWS = [];
 

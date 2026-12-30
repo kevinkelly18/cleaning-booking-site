@@ -116,6 +116,11 @@ main { padding-block: 24px 64px; display: grid; gap: 28px; }
 .pill.on { background: var(--ok-soft); color: var(--ok); }
 .pill.off { background: var(--sunk); color: var(--muted); }
 .list { display: grid; gap: 8px; }
+.review-admin { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.review-admin:last-child { border-bottom: 0; padding-bottom: 0; }
+.review-admin .who { font-weight: 700; }
+.review-admin .meta { color: var(--muted); font-size: .84rem; }
+.review-admin blockquote { margin: 0; }
 
 /* week */
 .weeknav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -605,7 +610,68 @@ a.btn { color: inherit; }
         <div class="section-head"><h2>On the clock</h2><button class="link" data-tab-go="team" type="button">Team &amp; Time →</button></div>
         <div class="list">${onClock.length ? onClock.map(s => `<div class="panel emp"><div class="top-row"><h3>${esc(empName(s.employeeId))}</h3><span class="pill on">Working</span></div><div class="since">In at ${esc(fmtClock(new Date(s.in)))} · ${hrs(shiftHours(s))} h so far</div></div>`).join("") : `<div class="empty">No one is clocked in.</div>`}</div>
       </section>
-    </div>`;
+    </div>
+    ${reviewsPanel()}`;
+  }
+
+  function storedReviews() {
+    return Array.isArray(S.biz?.reviews) ? S.biz.reviews.filter(x => x && String(x.name || "").trim() && String(x.text || "").trim()) : [];
+  }
+  function reviewsPanel() {
+    if (!S.canWrite) return "";
+    const list = storedReviews();
+    return `<section>
+      <div class="section-head"><div><div class="eyebrow">Public website</div><h2>Homepage reviews</h2></div>
+      <button class="btn primary" data-act="review-new" type="button">+ Add a review</button></div>
+      <div class="panel">
+        <p class="note">Only add real reviews from real customers. The homepage section stays hidden until at least one review is saved. Do not invent quotes or star ratings. Stars are optional and should be saved only when the customer actually gave a rating.</p>
+        ${list.length ? list.map((r, i) => `<div class="review-admin">
+          <div class="who">${esc(r.name)}${r.area ? ` · ${esc(r.area)}` : ""}</div>
+          <div class="meta">${[r.date, Number.isInteger(Number(r.stars)) && Number(r.stars) >= 1 && Number(r.stars) <= 5 ? `${Number(r.stars)} out of 5 stars` : ""].filter(Boolean).join(" · ") || "No date or rating saved"}</div>
+          <blockquote>${esc(r.text)}</blockquote>
+          <div class="actions"><button class="btn small" data-act="review-edit" data-i="${i}" type="button">Edit</button><button class="btn danger small" data-act="review-remove" data-i="${i}" type="button">Remove</button></div>
+        </div>`).join("") : `<div class="empty">No reviews yet. The public Reviews section stays hidden.</div>`}
+      </div>
+    </section>`;
+  }
+  function reviewFromForm(fd) {
+    const name = String(fd.get("name") || "").trim().slice(0, 80);
+    const text = String(fd.get("text") || "").trim().slice(0, 800);
+    const area = String(fd.get("area") || "").trim().slice(0, 80);
+    const date = String(fd.get("date") || "").trim().slice(0, 40);
+    const starsRaw = String(fd.get("stars") || "").trim();
+    if (!name || !text) return "Add the customer's name and the review text.";
+    const item = { name, text };
+    if (area) item.area = area;
+    if (date) item.date = date;
+    if (starsRaw) {
+      const stars = Number(starsRaw);
+      if (!Number.isInteger(stars) || stars < 1 || stars > 5) return "Stars must be a whole number from 1 to 5, or left blank.";
+      item.stars = stars;
+    }
+    return item;
+  }
+  async function saveReviews(reviews) {
+    return guard(S.db.doc("public/settings").set({ reviews }, { merge: true }), "Reviews saved");
+  }
+  function openReview(index) {
+    const list = storedReviews();
+    const r = index == null ? { name: "", area: "", text: "", date: "", stars: "" } : list[index] || {};
+    openDialog(index == null ? "Add a review" : "Edit review", `
+      ${field("Customer name", `<input name="name" id="r-name" value="${esc(r.name || "")}" maxlength="80" required>`)}
+      <div class="grid2">${field("Area (optional)", `<input name="area" id="r-area" value="${esc(r.area || "")}" maxlength="80" placeholder="Willoughby">`)}
+      ${field("Date (optional)", `<input name="date" id="r-date" value="${esc(r.date || "")}" maxlength="40" placeholder="March 2026">`)}</div>
+      ${field("Review text", `<textarea name="text" id="r-text" rows="5" maxlength="800" required>${esc(r.text || "")}</textarea>`)}
+      ${field("Stars, only if the customer gave a rating (optional)", `<select name="stars" id="r-stars"><option value="">No rating</option>${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${Number(r.stars) === n ? "selected" : ""}>${n}</option>`).join("")}</select>`)}
+      <p class="note">This saves to the public reviews list only. Other business settings stay as they are.</p>`, async fd => {
+      const item = reviewFromForm(fd);
+      if (typeof item === "string") return item;
+      const next = storedReviews().map(x => ({ ...x }));
+      if (index == null) next.push(item);
+      else next[index] = item;
+      const ok = await saveReviews(next);
+      if (!ok) return "Could not save the review.";
+    });
   }
 
   function viewSchedule() {
@@ -1129,6 +1195,14 @@ a.btn { color: inherit; }
     if (act === "mmonth") { const m = S.moneyMonth, d = Number(el.dataset.d); S.moneyMonth = d ? new Date(m.getFullYear(), m.getMonth() + d, 1) : new Date(new Date().getFullYear(), new Date().getMonth(), 1); return render(); }
     if (act === "remind" && S.db && S.canWrite) { S.db.doc("jobs/" + id).update({ remindedAt: new Date().toISOString() }).catch(() => {}); return; }
     if (act === "review-ask" && S.db && S.canWrite) { S.db.doc("jobs/" + id).update({ reviewAskedAt: new Date().toISOString() }).catch(() => {}); return; }
+    if (act === "review-new" && S.canWrite) return openReview(null);
+    if (act === "review-edit" && S.canWrite) return openReview(Number(el.dataset.i));
+    if (act === "review-remove" && S.canWrite) {
+      if (!el.classList.contains("armed")) { el.classList.add("armed"); el.textContent = "Tap again to remove"; return; }
+      const next = storedReviews().filter((_, i) => i !== Number(el.dataset.i));
+      await saveReviews(next);
+      return;
+    }
     if (act === "enable-notifications") {
       if (!("Notification" in window)) { toast("This browser does not support notifications."); return; }
       try {
