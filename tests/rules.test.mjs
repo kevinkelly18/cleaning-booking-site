@@ -127,6 +127,12 @@ test("only the owner manages the staff list", async () => {
   await assertSucceeds(deleteDoc(doc(owner, "staff/new@example.com")));
 });
 
+test("a customer booking can say how they heard about us, from the list only", async () => {
+  await assertSucceeds(booking(anon(), { extra: { leadSource: "Referral" } }));
+  await assertFails(booking(anon(), { start: 900, extra: { leadSource: "A billboard in space" } }));
+  await assertFails(booking(anon(), { start: 900, extra: { leadSource: 42 } }));
+});
+
 test("customer bookings must carry the customer's own email", async () => {
   await assertFails(booking(anon(), { extra: { clientEmail: "someone-else@example.com" } }));
 });
