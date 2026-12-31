@@ -1,6 +1,6 @@
 // Billing security-rule tests. Run with: npm test (Firestore emulator).
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, deleteDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc, deleteDoc, updateDoc } from "firebase/firestore";
 import { readFileSync } from "node:fs";
 import test, { before, after, beforeEach } from "node:test";
 
@@ -26,6 +26,23 @@ beforeEach(async () => {
     await setDoc(doc(db, "billingServices/regular"), { name: "Regular / standard clean", active: true });
     await setDoc(doc(db, "public/settings"), { name: "Test Cleaners" });
     await setDoc(doc(db, "quoteLinks/secret-token"), { quoteId: "q1" });
+    await setDoc(doc(db, "quotes/q-draft"), {
+      status: "draft", number: "Q-1001", totalCents: 10000, subtotalCents: 10000, taxCents: 0, taxableSubtotalCents: 0,
+      cleanType: "home", cleanLevel: "standard",
+    });
+    await setDoc(doc(db, "quotes/q-sent"), {
+      status: "sent", number: "Q-1002", totalCents: 12000, subtotalCents: 12000, taxCents: 0, taxableSubtotalCents: 0,
+      customerName: "Pat Example", cleanType: "home", cleanLevel: "standard",
+    });
+    await setDoc(doc(db, "invoices/i-draft"), {
+      status: "draft", number: "INV-1001", totalCents: 10000, subtotalCents: 10000, taxCents: 0, taxableSubtotalCents: 0, amountPaidCents: 0,
+      cleanType: "home", cleanLevel: "standard",
+    });
+    await setDoc(doc(db, "invoices/i-sent"), {
+      status: "sent", number: "INV-1002", totalCents: 15000, subtotalCents: 15000, taxCents: 0, taxableSubtotalCents: 0, amountPaidCents: 0,
+      customerName: "Pat Example", cleanType: "home", cleanLevel: "standard",
+    });
+    await setDoc(doc(db, "counters/quotes"), { next: 1003 });
   });
 });
 
@@ -83,4 +100,58 @@ test("an existing staff owner can create their own members record", async () => 
 
 test("existing public booking rules still allow a public settings read", async () => {
   await assertSucceeds(getDoc(doc(anon(), "public/settings")));
+});
+
+test("signed-out and non-owners cannot read quotes, invoices, or counters", async () => {
+  await assertFails(getDoc(doc(anon(), "quotes/q-draft")));
+  await assertFails(getDoc(doc(anon(), "invoices/i-draft")));
+  await assertFails(getDoc(doc(anon(), "counters/quotes")));
+  const helper = user("helper-uid", "helper@example.com");
+  await assertFails(getDoc(doc(helper, "quotes/q-draft")));
+  await assertFails(setDoc(doc(helper, "invoices/i-new"), { status: "draft", totalCents: 100, subtotalCents: 100, taxCents: 0, taxableSubtotalCents: 0, amountPaidCents: 0 }));
+});
+
+test("owner can create a draft quote with integer cents", async () => {
+  const owner = user("owner-uid", "owner@example.com");
+  await assertSucceeds(setDoc(doc(owner, "quotes/q-new"), {
+    status: "draft", number: "Q-1003", totalCents: 11068, subtotalCents: 11068, taxCents: 0, taxableSubtotalCents: 0,
+    cleanType: "home", cleanLevel: "standard",
+  }));
+  await assertFails(setDoc(doc(owner, "quotes/q-bad"), {
+    status: "draft", number: "Q-1004", totalCents: 10.5, subtotalCents: 10.5, taxCents: 0, taxableSubtotalCents: 0,
+    cleanType: "home", cleanLevel: "standard",
+  }));
+  await assertFails(setDoc(doc(owner, "quotes/q-bad-status"), {
+    status: "paid", totalCents: 100, subtotalCents: 100, taxCents: 0, taxableSubtotalCents: 0,
+    cleanType: "home", cleanLevel: "standard",
+  }));
+  await assertFails(setDoc(doc(owner, "quotes/q-bad-clean"), {
+    status: "draft", number: "Q-1005", totalCents: 100, subtotalCents: 100, taxCents: 0, taxableSubtotalCents: 0,
+    cleanType: "garage", cleanLevel: "standard",
+  }));
+  await assertFails(setDoc(doc(owner, "invoices/i-bad-level"), {
+    status: "draft", number: "INV-1003", totalCents: 100, subtotalCents: 100, taxCents: 0, taxableSubtotalCents: 0,
+    amountPaidCents: 0, cleanType: "office", cleanLevel: "sparkle",
+  }));
+  await assertSucceeds(setDoc(doc(owner, "invoices/i-new"), {
+    status: "draft", number: "INV-1004", totalCents: 100, subtotalCents: 100, taxCents: 0, taxableSubtotalCents: 0,
+    amountPaidCents: 0, cleanType: "moveout", cleanLevel: "deep",
+  }));
+});
+
+test("a sent quote cannot have its lines edited, but can be accepted", async () => {
+  const owner = user("owner-uid", "owner@example.com");
+  await assertFails(updateDoc(doc(owner, "quotes/q-sent"), { customerName: "Changed", totalCents: 1 }));
+  await assertSucceeds(updateDoc(doc(owner, "quotes/q-sent"), { status: "accepted" }));
+});
+
+test("a sent invoice can be voided with a reason and cannot be deleted", async () => {
+  const owner = user("owner-uid", "owner@example.com");
+  await assertFails(updateDoc(doc(owner, "invoices/i-sent"), { customerName: "Changed" }));
+  await assertFails(updateDoc(doc(owner, "invoices/i-sent"), { status: "void" }));
+  await assertSucceeds(updateDoc(doc(owner, "invoices/i-sent"), { status: "void", voidReason: "Entered twice" }));
+  await assertFails(deleteDoc(doc(owner, "invoices/i-sent")));
+  await assertSucceeds(deleteDoc(doc(owner, "invoices/i-draft")));
+  await assertSucceeds(deleteDoc(doc(owner, "quotes/q-draft")));
+  await assertFails(deleteDoc(doc(owner, "quotes/q-sent")));
 });

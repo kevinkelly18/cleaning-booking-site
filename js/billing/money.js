@@ -2,11 +2,11 @@
  * Shared money helpers for quotes and invoices (Stage 2 uses these).
  * All amounts are whole cents as integers. Never store dollars as floats.
  *
- * Line total:
- *   hourly: round((round(hours * 100) * rateCents) / 100)
- *   quantity: round(qty * rateCents)
+ * Line total: round(qty * rateCents), half up to the nearest cent.
+ * Hours and quantity use the same rule. 2.33 hours at $47.50 is 11068 cents.
  * Tax is computed once on the taxable subtotal:
  *   round(taxableSubtotalCents * rateBps / 10000)
+ * Screen, PDF, and later customer pages all call these functions.
  */
 (function (root) {
   function asInt(n) {
@@ -40,14 +40,12 @@
 
   function lineTotalCents(line) {
     const rate = asInt(line && line.rateCents);
-    if (line && line.hours != null && line.hours !== "") {
-      const hundredths = Math.round(Number(line.hours) * 100);
-      if (!Number.isFinite(hundredths)) return 0;
-      return Math.round((hundredths * rate) / 100);
-    }
-    const qty = Number(line && line.qty);
+    const raw = line && line.qty != null && line.qty !== "" ? line.qty : (line && line.hours);
+    const qty = Number(raw);
     if (!Number.isFinite(qty)) return 0;
-    return Math.round(qty * rate);
+    // Scale to 4 decimal places so 2.33 does not drift in binary floating point.
+    const scaled = Math.round(qty * 10000);
+    return Math.round((scaled * rate) / 10000);
   }
 
   function computeTotals(lines, tax) {

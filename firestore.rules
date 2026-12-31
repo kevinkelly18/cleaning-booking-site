@@ -203,15 +203,100 @@ service cloud.firestore {
       allow read, create, update: if isBillingOwner();
       allow delete: if false;
     }
+    function centsFields(d) {
+      return d.subtotalCents is int
+        && d.taxableSubtotalCents is int
+        && d.taxCents is int
+        && d.totalCents is int;
+    }
+    function quoteStatusOk(status) {
+      return status in ['draft', 'sent', 'accepted', 'declined'];
+    }
+    function invoiceStatusOk(status) {
+      return status in ['draft', 'sent', 'void', 'partly_paid', 'paid', 'overdue'];
+    }
+    function cleanChoiceOk(d) {
+      return d.cleanType in ['home', 'office', 'moveout']
+        && d.cleanLevel in ['standard', 'deep'];
+    }
+    function quoteCreateOk() {
+      let d = request.resource.data;
+      return d.status in ['draft', 'accepted']
+        && quoteStatusOk(d.status)
+        && centsOk(d)
+        && cleanChoiceOk(d)
+        && d.number is string;
+    }
+    function centsOk(d) {
+      return centsFields(d);
+    }
+    function invoiceCreateOk() {
+      let d = request.resource.data;
+      return d.status == 'draft'
+        && invoiceStatusOk(d.status)
+        && centsFields(d)
+        && cleanChoiceOk(d)
+        && d.amountPaidCents is int
+        && d.number is string;
+    }
+    function draftQuoteUpdateOk() {
+      let d = request.resource.data;
+      return resource.data.status == 'draft'
+        && d.status in ['draft', 'sent']
+        && centsFields(d)
+        && cleanChoiceOk(d);
+    }
+    function sentQuoteUpdateOk() {
+      let diff = request.resource.data.diff(resource.data).affectedKeys();
+      return resource.data.status == 'sent'
+        && request.resource.data.status in ['sent', 'accepted', 'declined']
+        && diff.hasOnly(['status', 'acceptedAt', 'declinedAt', 'updatedAt', 'updatedBy', 'invoiceId']);
+    }
+    function acceptedQuoteUpdateOk() {
+      let diff = request.resource.data.diff(resource.data).affectedKeys();
+      return resource.data.status == 'accepted'
+        && request.resource.data.status == 'accepted'
+        && diff.hasOnly(['invoiceId', 'updatedAt', 'updatedBy']);
+    }
+    function draftInvoiceUpdateOk() {
+      let d = request.resource.data;
+      return resource.data.status == 'draft'
+        && d.status in ['draft', 'sent']
+        && centsFields(d)
+        && cleanChoiceOk(d)
+        && d.amountPaidCents is int;
+    }
+    function sentInvoiceUpdateOk() {
+      let diff = request.resource.data.diff(resource.data).affectedKeys();
+      let d = request.resource.data;
+      let voidOk = d.status == 'void'
+        && d.voidReason is string
+        && d.voidReason.size() > 0
+        && diff.hasOnly(['status', 'voidReason', 'voidedAt', 'updatedAt', 'updatedBy']);
+      // Stage 4 payment fields. Content stays locked.
+      let payOk = d.status in ['sent', 'partly_paid', 'paid', 'overdue']
+        && d.amountPaidCents is int
+        && diff.hasOnly(['status', 'amountPaidCents', 'balanceCents', 'paidAt', 'updatedAt', 'updatedBy']);
+      return resource.data.status in ['sent', 'partly_paid', 'overdue'] && (voidOk || payOk);
+    }
+
     // Stage 2 numbering: counters/quotes and counters/invoices, updated in a transaction.
     match /counters/{id} {
-      allow read, write: if isBillingOwner();
+      allow read: if isBillingOwner();
+      allow create, update: if isBillingOwner() && request.resource.data.next is int;
+      allow delete: if false;
     }
     match /quotes/{id} {
-      allow read, write: if isBillingOwner();
+      allow read: if isBillingOwner();
+      allow create: if isBillingOwner() && quoteCreateOk();
+      allow update: if isBillingOwner() && (draftQuoteUpdateOk() || sentQuoteUpdateOk() || acceptedQuoteUpdateOk());
+      allow delete: if isBillingOwner() && resource.data.status == 'draft';
     }
     match /invoices/{id} {
-      allow read, write: if isBillingOwner();
+      allow read: if isBillingOwner();
+      allow create: if isBillingOwner() && invoiceCreateOk();
+      allow update: if isBillingOwner() && (draftInvoiceUpdateOk() || sentInvoiceUpdateOk());
+      allow delete: if isBillingOwner() && resource.data.status == 'draft';
     }
     match /payments/{id} {
       allow read, write: if isBillingOwner();

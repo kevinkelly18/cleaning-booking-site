@@ -998,10 +998,20 @@ a.btn { color: inherit; }
     billingLoad = new Promise((resolve, reject) => {
       const css = document.createElement("link");
       css.rel = "stylesheet";
-      css.href = "css/billing.css?v=2";
+      css.href = "css/billing.css?v=5";
       css.onload = () => {
-        const v = "?v=2";
-        const srcs = ["js/billing/money.js", "js/billing/notes.js", "js/billing/defaults.js", "js/billing/app.js"].map(x => x + v);
+        const v = "?v=5";
+        const srcs = [
+          "vendor/jspdf.umd.min.js",
+          "js/billing/money.js",
+          "js/billing/notes.js",
+          "js/billing/defaults.js",
+          "js/billing/setup.js",
+          "js/billing/docs.js",
+          "js/billing/store.js",
+          "js/billing/pdf.js",
+          "js/billing/app.js",
+        ].map(x => x + v);
         const next = i => {
           if (i >= srcs.length) { resolve(); return; }
           const s = document.createElement("script");

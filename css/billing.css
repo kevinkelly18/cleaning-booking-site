@@ -44,12 +44,14 @@
   gap: 16px;
 }
 .invoices-app .subnav {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .invoices-app .subnav button {
   min-height: 44px;
+  flex: 0 0 auto;
+  padding: 0 14px;
   border: 1px solid var(--inv-line);
   background: var(--inv-surface);
   border-radius: 999px;
@@ -188,6 +190,70 @@
 #invDlg form { display: grid; gap: 14px; padding: 20px; }
 #invDlg .dlg-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 #invDlg .btn { min-height: 44px; }
+.invoices-app .line {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  background: var(--inv-sunk);
+  border-radius: 8px;
+}
+.invoices-app .line-total { font-weight: 700; }
+.invoices-app .seg {
+  display: grid;
+  gap: 8px;
+}
+.invoices-app .seg button {
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--inv-line);
+  border-radius: 10px;
+  background: var(--inv-surface);
+  color: var(--inv-fg);
+  font-weight: 700;
+  font-size: 1rem;
+  cursor: pointer;
+}
+.invoices-app .seg button[aria-pressed="true"] {
+  background: var(--inv-accent);
+  border-color: var(--inv-accent);
+  color: var(--inv-accent-fg);
+}
+.invoices-app .seg button:disabled {
+  opacity: .7;
+  cursor: default;
+}
+.invoices-app .clean-label {
+  font-weight: 700;
+  color: var(--inv-fg);
+}
+.invoices-app .status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--inv-accent-soft);
+  color: var(--inv-accent);
+  font-weight: 700;
+  font-size: .82rem;
+}
+.invoices-app select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--inv-line);
+  border-radius: 8px;
+  background: var(--inv-bg);
+  font-size: 16px;
+}
+#invDlg textarea {
+  width: 100%;
+  min-height: 88px;
+  padding: 10px 12px;
+  border: 1px solid #d3dde4;
+  border-radius: 8px;
+  font-size: 16px;
+}
 @media (max-width: 560px) {
   .invoices-app .grid2 { grid-template-columns: minmax(0, 1fr); }
 }

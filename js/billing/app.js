@@ -1,6 +1,6 @@
 /*
- * Stage 1 billing, shown inside the admin.html Invoices tab.
- * Quotes and invoices come in Stage 2. Totals stay at zero until then.
+ * Billing, shown inside the admin.html Invoices tab.
+ * Stage 2 adds quotes and invoices. Totals use money.js.
  *
  * Changing a customer or service here never rewrites an existing quote or
  * invoice. Later documents copy those fields when they are created.
@@ -11,6 +11,10 @@
 (function () {
   const D = window.BillingDefaults;
   const Notes = window.BillingNotes;
+  const Money = window.BillingMoney;
+  const Docs = window.BillingDocs;
+  const Store = window.BillingStore;
+  const Pdf = window.BillingPdf;
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const $ = s => document.querySelector(s);
 
@@ -24,8 +28,12 @@
     settings: null,
     customers: [],
     services: [],
+    quotes: [],
+    invoices: [],
     save: "idle",
     draft: null,
+    editor: null,
+    docId: null,
     codeOk: false,
     open: false,
     started: false,
@@ -106,10 +114,14 @@
     });
   }
 
-  function go(view, customerId) {
+  function go(view, id) {
     S.view = view;
-    S.customerId = customerId || null;
+    if (view === "customer") S.customerId = id || null;
+    else S.customerId = null;
+    if (view === "quote" || view === "invoice") S.docId = id || null;
+    else S.docId = null;
     S.draft = null;
+    S.editor = null;
     S.save = "idle";
     render();
     window.scrollTo(0, 0);
@@ -117,31 +129,13 @@
 
   async function ensureSetup() {
     // Create the owner's members record first. Billing rules check it before any other billing read or write.
-    const memberRef = S.db.doc("members/" + S.me.uid);
-    const memberSnap = await memberRef.get();
-    if (!memberSnap.exists) {
-      await memberRef.set({ role: "owner", email: S.me.email, ...stamp(true) });
-    }
-    const settingsRef = S.db.doc("billing/settings");
-    const settingsSnap = await settingsRef.get();
-    if (!settingsSnap.exists) {
-      await settingsRef.set({ ...D.DEFAULT_SETTINGS, ...stamp(true) });
-    }
-    const svcSnap = await S.db.collection("billingServices").limit(1).get();
-    if (svcSnap.empty) {
-      const batch = S.db.batch();
-      D.DEFAULT_SERVICES.forEach(svc => {
-        const { id, ...rest } = svc;
-        batch.set(S.db.doc("billingServices/" + id), { ...rest, ...stamp(true) });
-      });
-      await batch.commit();
-    }
+    await window.BillingSetup.ensureSetup(S.db, S.me, D);
   }
 
   function listen() {
     const typing = () => {
       const el = document.activeElement;
-      return el && (el.matches("input, textarea, select") || el.closest("#custForm, #setForm, #taxSection, [data-svc]"));
+      return el && (el.matches("input, textarea, select") || el.closest("#custForm, #setForm, #taxSection, #docForm, [data-svc]"));
     };
     S.db.doc("billing/settings").onSnapshot(snap => {
       S.settings = snap.exists ? { id: snap.id, ...snap.data() } : { ...D.DEFAULT_SETTINGS };
@@ -167,40 +161,227 @@
         .sort((a, b) => (a.sortOrder || 99) - (b.sortOrder || 99) || String(a.name).localeCompare(b.name));
       if (active() && S.view === "services" && !typing()) render();
     });
+    S.db.collection("quotes").onSnapshot(snap => {
+      S.quotes = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (!active() || typing()) return;
+      if (S.view === "quotes" || S.view === "home" || S.view === "quote") render();
+    });
+    S.db.collection("invoices").onSnapshot(snap => {
+      S.invoices = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (!active() || typing()) return;
+      if (S.view === "invoices" || S.view === "home" || S.view === "invoice") render();
+    });
   }
 
   function subnav() {
-    const cur = S.view === "customer" ? "customers" : S.view;
+    const cur = S.view === "customer" ? "customers" : (S.view === "quote" ? "quotes" : (S.view === "invoice" ? "invoices" : S.view));
     return `<nav class="subnav" aria-label="Invoices sections">
       <button type="button" data-inv="home" aria-selected="${cur === "home"}">Home</button>
+      <button type="button" data-inv="quotes" aria-selected="${cur === "quotes"}">Quotes</button>
+      <button type="button" data-inv="invoices" aria-selected="${cur === "invoices"}">Invoices</button>
       <button type="button" data-inv="customers" aria-selected="${cur === "customers"}">Customers</button>
       <button type="button" data-inv="services" aria-selected="${cur === "services"}">Services</button>
       <button type="button" data-inv="settings" aria-selected="${cur === "settings"}">Settings</button>
     </nav>`;
   }
 
+  function statusLabel(status) {
+    const map = { draft: "Draft", sent: "Sent", accepted: "Accepted", declined: "Declined", expired: "Expired", void: "Void", partly_paid: "Partly paid", paid: "Paid", overdue: "Overdue" };
+    return map[status] || status;
+  }
+
   function homeView() {
+    const today = Docs.todayYmd();
+    const t = Docs.homeTotals(S.quotes, S.invoices, today);
     return `
-      <div class="preview-banner">Quotes and invoices come next. This stage is customers, services, and settings.</div>
       <div class="stats">
-        <div class="stat"><div class="v">$0.00</div><div class="l">Open quotes</div><span class="soon">Coming in stage 2</span></div>
-        <div class="stat"><div class="v">$0.00</div><div class="l">Unpaid invoices</div><span class="soon">Coming in stage 2</span></div>
-        <div class="stat"><div class="v">$0.00</div><div class="l">Overdue</div><span class="soon">Coming in stage 2</span></div>
-        <div class="stat"><div class="v">$0.00</div><div class="l">Paid this month</div><span class="soon">Coming in stage 2</span></div>
+        <div class="stat"><div class="v">${esc(Money.formatCad(t.outstandingCents))}</div><div class="l">Outstanding invoiced</div></div>
+        <div class="stat"><div class="v">${esc(Money.formatCad(t.awaitingReplyCents))}</div><div class="l">Quotes awaiting reply</div></div>
+        <div class="stat"><div class="v">${esc(Money.formatCad(t.draftCents))}</div><div class="l">Drafts</div><span class="soon">${t.draftCount} draft${t.draftCount === 1 ? "" : "s"}</span></div>
       </div>
       <div class="actions">
-        <div>
-          <button class="btn primary big" type="button" disabled>New quote</button>
-          <p class="coming">Coming next</p>
-        </div>
-        <div>
-          <button class="btn primary big" type="button" disabled>New invoice</button>
-          <p class="coming">Coming next</p>
-        </div>
+        <button class="btn primary big" type="button" data-new-quote>New quote</button>
+        <button class="btn primary big" type="button" data-new-invoice>New invoice</button>
       </div>
       <div class="panel">
-        <h2>This stage</h2>
-        <p class="note">Add customers, edit services, and set your business details. Quote and invoice totals will show here in the next stage.</p>
+        <h2>Quotes and invoices</h2>
+        <p class="note">Make a quote or invoice, mark it sent, and share the PDF. Payments and overdue come later.</p>
+      </div>`;
+  }
+
+  function docListView(kind) {
+    const rows = (kind === "quotes" ? S.quotes : S.invoices).slice().sort((a, b) => String(b.number || "").localeCompare(String(a.number || "")));
+    const today = Docs.todayYmd();
+    const list = rows.length ? rows.map(doc => {
+      const status = kind === "quotes" ? Docs.displayQuoteStatus(doc, today) : Docs.displayInvoiceStatus(doc);
+      return `<button class="card" type="button" data-open-doc="${kind === "quotes" ? "quote" : "invoice"}" data-id="${esc(doc.id)}">
+        <h3>${esc(doc.number || "Draft")} · ${esc(doc.customerName || "No customer yet")}</h3>
+        <div class="meta"><span class="status">${esc(statusLabel(status))}</span> · <span class="clean-label">${esc(Docs.cleanListLabel(doc))}</span> · ${esc(Money.formatCad(doc.totalCents || 0))}</div>
+      </button>`;
+    }).join("") : `<div class="empty">${kind === "quotes" ? "No quotes yet. Make the first one when a customer asks for a price." : "No invoices yet. Make one here, or create one from an accepted quote."}</div>`;
+    return `
+      <div class="section-head">
+        <h2>${kind === "quotes" ? "Quotes" : "Invoices"}</h2>
+        <button class="btn primary" type="button" data-new-${kind === "quotes" ? "quote" : "invoice"}>${kind === "quotes" ? "New quote" : "New invoice"}</button>
+      </div>
+      <div class="list">${list}</div>`;
+  }
+
+  function blankDoc(kind) {
+    const today = Docs.todayYmd();
+    const settings = { ...D.DEFAULT_SETTINGS, ...(S.settings || {}) };
+    return {
+      id: null,
+      kind,
+      status: "draft",
+      number: "",
+      customerId: "",
+      customerName: "",
+      customerEmail: "",
+      customerPhone: "",
+      serviceAddress: null,
+      addressIndex: 0,
+      cleanType: "home",
+      cleanLevel: "standard",
+      lines: [Docs.jobLine({ cleanType: "home", cleanLevel: "standard", lines: [] }, !!settings.taxEnabled)],
+      notes: "",
+      issueDate: today,
+      expiryDate: kind === "quote" ? Docs.addDays(today, settings.quoteExpiryDays || 30) : "",
+      dueDate: kind === "invoice" ? today : "",
+      serviceDate: kind === "invoice" ? today : "",
+      terms: settings.defaultTerms || "Due on receipt",
+      taxEnabled: !!settings.taxEnabled,
+      taxName: settings.taxName || "GST",
+      taxRateBps: settings.taxRateBps || 0,
+      amountPaidCents: 0,
+    };
+  }
+
+  function currentDoc() {
+    if (S.editor) return S.editor;
+    const list = S.view === "invoice" ? S.invoices : S.quotes;
+    const found = list.find(d => d.id === S.docId);
+    if (found) {
+      S.editor = JSON.parse(JSON.stringify(found));
+      return S.editor;
+    }
+    if (S.docId === "new") {
+      S.editor = blankDoc(S.view);
+      return S.editor;
+    }
+    return null;
+  }
+
+  function customerOptions(selected) {
+    const rows = S.customers.filter(c => !c.archived || c.id === selected);
+    return `<option value="">Choose a customer</option>` + rows.map(c =>
+      `<option value="${esc(c.id)}" ${c.id === selected ? "selected" : ""}>${esc(c.name || "Unnamed customer")}</option>`
+    ).join("");
+  }
+
+  function addressOptions(customer, index) {
+    const addrs = (customer && customer.serviceAddresses) || [];
+    if (!addrs.length) return `<option value="0">No service address yet</option>`;
+    return addrs.map((a, i) => `<option value="${i}" ${Number(index) === i ? "selected" : ""}>${esc([a.label, a.line1, a.city].filter(Boolean).join(", "))}</option>`).join("");
+  }
+
+  function editorView() {
+    const doc = currentDoc();
+    if (!doc) return `<div class="empty">That document is not in the list. <button class="link" type="button" data-inv="${S.view === "invoice" ? "invoices" : "quotes"}">Back</button></div>`;
+    const locked = doc.status && doc.status !== "draft";
+    const customer = S.customers.find(c => c.id === doc.customerId);
+    const today = Docs.todayYmd();
+    const status = doc.kind === "invoice" ? Docs.displayInvoiceStatus(doc) : Docs.displayQuoteStatus(doc, today);
+    if (!locked) Docs.syncJobLine(doc);
+    const priced = Docs.priceLines(doc.lines || [], Money);
+    const totals = Docs.totalsFor(priced, { enabled: !!doc.taxEnabled, name: doc.taxName, rateBps: doc.taxRateBps }, Money);
+    const legacy = Docs.isLegacyLines(doc.lines);
+    const job = (doc.lines && doc.lines[0]) || Docs.jobLine(doc, false);
+    const jobAmount = priced[0] ? priced[0].amountCents : 0;
+    const rateValue = job.rateCents == null || job.rateCents === "" ? "" : (Number(job.rateCents) / 100).toFixed(2);
+    const lines = legacy ? (doc.lines || []).map((line, i) => {
+      const amount = priced[i] ? priced[i].amountCents : 0;
+      if (locked) {
+        return `<div class="line"><strong>${esc(line.description || "")}</strong><div class="meta">${esc(String(line.qty ?? ""))} hours · ${esc(Money.formatCad(line.rateCents || 0))} · ${esc(Money.formatCad(amount))}${line.taxable ? " · Taxable" : ""}</div></div>`;
+      }
+      return `<div class="line" data-line="${i}">
+        <div class="field"><label>Description</label><input data-line-f="description" value="${esc(line.description || "")}"></div>
+        <div class="grid2">
+          <div class="field"><label>Hours</label><input data-line-f="qty" inputmode="decimal" value="${esc(line.qty ?? "")}" placeholder="3.5"></div>
+          <div class="field"><label>Hourly rate</label><input data-line-f="rate" inputmode="decimal" value="${line.rateCents == null || line.rateCents === "" ? "" : esc((Number(line.rateCents) / 100).toFixed(2))}" placeholder="${esc(D.RATE_HINT)}"></div>
+        </div>
+        <label class="checkline"><input data-line-f="taxable" type="checkbox" ${line.taxable ? "checked" : ""}> Taxable</label>
+        <div class="line-total">${esc(Money.formatCad(amount))}</div>
+      </div>`;
+    }).join("") : (locked
+      ? `<div class="line"><strong>${esc(job.description || Docs.jobDescription(doc.cleanType, doc.cleanLevel))}</strong><div class="meta">${esc(String(job.qty ?? ""))} hours · ${esc(Money.formatCad(job.rateCents || 0))} · ${esc(Money.formatCad(jobAmount))}${job.taxable ? " · Taxable" : ""}</div></div>`
+      : `<div class="line" id="jobSection" data-line="0">
+          <h3>Job</h3>
+          <p class="note" id="jobDesc">${esc(Docs.jobDescription(doc.cleanType, doc.cleanLevel))}</p>
+          <div class="grid2">
+            <div class="field"><label for="jobHours">Hours</label><input id="jobHours" data-line-f="qty" inputmode="decimal" value="${esc(job.qty ?? "")}" placeholder="3.5"></div>
+            <div class="field"><label for="jobRate">Hourly rate</label><input id="jobRate" data-line-f="rate" inputmode="decimal" value="${esc(rateValue)}" placeholder="${esc(D.RATE_HINT)}"></div>
+          </div>
+          <label class="checkline"><input id="jobTaxable" data-line-f="taxable" type="checkbox" ${job.taxable ? "checked" : ""}> Taxable</label>
+          <div class="line-total" id="jobTotal">Total ${esc(Money.formatCad(jobAmount))}</div>
+        </div>`);
+    const dis = locked ? "disabled" : "";
+    const cleanType = Docs.normalizeCleanType(doc.cleanType);
+    const cleanLevel = Docs.normalizeCleanLevel(doc.cleanLevel);
+    const typeButtons = [
+      ["home", "Home cleaning"],
+      ["office", "Office cleaning"],
+      ["moveout", "Move-out clean"],
+    ].map(([value, label]) => `<button type="button" data-clean-type="${value}" aria-pressed="${cleanType === value}" ${dis}>${label}</button>`).join("");
+    const levelButtons = [
+      ["standard", "Standard clean"],
+      ["deep", "Deep clean"],
+    ].map(([value, label]) => `<button type="button" data-clean-level="${value}" aria-pressed="${cleanLevel === value}" ${dis}>${label}</button>`).join("");
+    return `
+      <div class="section-head">
+        <h2>${esc(doc.number || "Draft")} · ${doc.kind === "invoice" ? "Invoice" : "Quote"}</h2>
+        <button class="save-state" id="saveState" type="button"></button>
+      </div>
+      <p><span class="status">${esc(statusLabel(status))}</span> <span class="clean-label">${esc(Docs.cleanListLabel(doc))}</span></p>
+      <div class="panel" id="docForm">
+        <div class="field"><label>Customer</label><select id="docCustomer" ${dis}>${customerOptions(doc.customerId)}</select></div>
+        <div class="field"><label>Service address</label><select id="docAddress" ${dis}>${addressOptions(customer, doc.addressIndex || 0)}</select></div>
+        <div class="field">
+          <label id="cleanTypeLabel">Type of clean</label>
+          <div class="seg" role="group" aria-labelledby="cleanTypeLabel">${typeButtons}</div>
+        </div>
+        <div class="field">
+          <label id="cleanLevelLabel">Clean level</label>
+          <div class="seg two" role="group" aria-labelledby="cleanLevelLabel">${levelButtons}</div>
+        </div>
+        ${legacy ? `<div class="section-head"><h3>Lines</h3></div>` : ""}
+        <div class="list">${lines}</div>
+        <div class="grid2">
+          <div class="field"><label>Issue date</label><input id="docIssue" type="date" value="${esc(doc.issueDate || "")}" ${dis}></div>
+          ${doc.kind === "quote"
+            ? `<div class="field"><label>Expiry date</label><input id="docExpiry" type="date" value="${esc(doc.expiryDate || "")}" ${dis}></div>`
+            : `<div class="field"><label>Due date</label><input id="docDue" type="date" value="${esc(doc.dueDate || "")}" ${dis}></div>`}
+        </div>
+        ${doc.kind === "invoice" ? `<div class="field"><label>Service date</label><input id="docService" type="date" value="${esc(doc.serviceDate || "")}" ${dis}></div>` : ""}
+        <div class="field">
+          <label>Notes</label>
+          <p class="reminder">Never save door codes, alarm codes or where keys are kept.</p>
+          <textarea id="docNotes" ${dis}>${esc(doc.notes || "")}</textarea>
+        </div>
+        <div class="panel" id="docTotals">
+          ${totals.taxEnabled ? `<div>Subtotal ${esc(Money.formatCad(totals.subtotalCents))}</div><div>${esc(totals.taxName || "Tax")} ${esc(Money.formatCad(totals.taxCents))}</div>` : `<p class="note">Tax is off. No tax line is shown.</p>`}
+          <strong>Total ${esc(Money.formatCad(totals.totalCents))}</strong>
+        </div>
+        <div class="row-actions">
+          <button class="btn" type="button" data-inv="${doc.kind === "invoice" ? "invoices" : "quotes"}">Back</button>
+          <button class="btn" type="button" data-pdf>Share PDF</button>
+          ${!locked ? `<button class="btn primary" type="button" data-mark-sent>Mark as sent</button>` : ""}
+          ${!locked ? `<button class="btn danger" type="button" data-del-draft>Delete draft</button>` : ""}
+          ${doc.kind === "quote" && doc.status === "sent" ? `<button class="btn primary" type="button" data-accept>Mark accepted</button><button class="btn" type="button" data-decline>Mark declined</button>` : ""}
+          ${doc.kind === "quote" && doc.status === "accepted" ? `<button class="btn primary" type="button" data-make-invoice>Create invoice</button>` : ""}
+          ${doc.kind === "invoice" && doc.status === "sent" ? `<button class="btn danger" type="button" data-void>Void invoice</button>` : ""}
+        </div>
+        ${doc.kind === "invoice" && doc.status === "void" ? `<p class="note">Voided: ${esc(doc.voidReason || "")}</p>` : ""}
       </div>`;
   }
 
@@ -366,6 +547,9 @@
     const main = $("#main");
     let body = "";
     if (S.view === "home") body = homeView();
+    else if (S.view === "quotes") body = docListView("quotes");
+    else if (S.view === "invoices") body = docListView("invoices");
+    else if (S.view === "quote" || S.view === "invoice") body = editorView();
     else if (S.view === "customers") body = customersView();
     else if (S.view === "customer") body = customerFormView();
     else if (S.view === "services") body = servicesView();
@@ -469,11 +653,261 @@
     await S.db.doc("billingServices/" + id).set({ ...patch, unit: "per hour", ...stamp(false) }, { merge: true });
   }
 
+  function readEditorFromDom() {
+    const doc = S.editor;
+    if (!doc || doc.status !== "draft") return;
+    const customerId = $("#docCustomer") ? $("#docCustomer").value : doc.customerId;
+    const customer = S.customers.find(c => c.id === customerId);
+    doc.customerId = customerId || "";
+    if (customer) {
+      doc.customerName = customer.name || "";
+      doc.customerEmail = customer.email || "";
+      doc.customerPhone = customer.phone || "";
+      const idx = $("#docAddress") ? Number($("#docAddress").value) || 0 : 0;
+      doc.addressIndex = idx;
+      doc.serviceAddress = (customer.serviceAddresses && customer.serviceAddresses[idx]) || null;
+    }
+    doc.cleanType = Docs.normalizeCleanType(doc.cleanType);
+    doc.cleanLevel = Docs.normalizeCleanLevel(doc.cleanLevel);
+    if ($("#docIssue")) doc.issueDate = $("#docIssue").value;
+    if ($("#docExpiry")) doc.expiryDate = $("#docExpiry").value;
+    if ($("#docDue")) doc.dueDate = $("#docDue").value;
+    if ($("#docService")) doc.serviceDate = $("#docService").value;
+    if ($("#docNotes")) doc.notes = $("#docNotes").value;
+    doc.lines = (doc.lines || []).map((line, i) => {
+      const row = document.querySelector(`[data-line="${i}"]`);
+      if (!row) return line;
+      const desc = row.querySelector('[data-line-f="description"]');
+      const qty = row.querySelector('[data-line-f="qty"]');
+      const rate = row.querySelector('[data-line-f="rate"]');
+      const taxable = row.querySelector('[data-line-f="taxable"]');
+      const service = row.querySelector("[data-line-service]");
+      const rateCents = rate && rate.value.trim() ? Money.parseCad(rate.value) : null;
+      return {
+        ...line,
+        serviceId: service && service.value ? service.value : null,
+        description: desc ? desc.value : line.description,
+        qty: qty ? qty.value : line.qty,
+        rateCents,
+        taxable: taxable ? taxable.checked : !!line.taxable,
+      };
+    });
+    Docs.syncJobLine(doc);
+  }
+
+  function refreshLiveTotal() {
+    const doc = S.editor;
+    if (!doc) return;
+    const priced = Docs.priceLines(doc.lines || [], Money);
+    const totals = Docs.totalsFor(priced, { enabled: !!doc.taxEnabled, name: doc.taxName, rateBps: doc.taxRateBps }, Money);
+    const jobTotal = $("#jobTotal");
+    if (jobTotal) jobTotal.textContent = "Total " + Money.formatCad(priced[0] ? priced[0].amountCents : 0);
+    const box = $("#docTotals");
+    if (!box) return;
+    box.innerHTML = `${totals.taxEnabled ? `<div>Subtotal ${esc(Money.formatCad(totals.subtotalCents))}</div><div>${esc(totals.taxName || "Tax")} ${esc(Money.formatCad(totals.taxCents))}</div>` : `<p class="note">Tax is off. No tax line is shown.</p>`}<strong>Total ${esc(Money.formatCad(totals.totalCents))}</strong>`;
+  }
+
+  function editorPayload(doc) {
+    const priced = Docs.priceLines(doc.lines || [], Money);
+    const totals = Docs.totalsFor(priced, { enabled: !!doc.taxEnabled, name: doc.taxName, rateBps: doc.taxRateBps }, Money);
+    const body = {
+      kind: doc.kind,
+      status: doc.status || "draft",
+      customerId: doc.customerId || "",
+      customerName: doc.customerName || "",
+      customerEmail: doc.customerEmail || "",
+      customerPhone: doc.customerPhone || "",
+      serviceAddress: doc.serviceAddress || null,
+      addressIndex: doc.addressIndex || 0,
+      cleanType: Docs.normalizeCleanType(doc.cleanType),
+      cleanLevel: Docs.normalizeCleanLevel(doc.cleanLevel),
+      lines: priced,
+      notes: doc.notes || "",
+      issueDate: doc.issueDate || "",
+      expiryDate: doc.expiryDate || "",
+      dueDate: doc.dueDate || "",
+      serviceDate: doc.serviceDate || "",
+      terms: doc.terms || "Due on receipt",
+      taxEnabled: !!doc.taxEnabled,
+      taxName: doc.taxName || "GST",
+      taxRateBps: Number(doc.taxRateBps) || 0,
+      subtotalCents: totals.subtotalCents,
+      taxableSubtotalCents: totals.taxableSubtotalCents,
+      taxCents: totals.taxCents,
+      totalCents: totals.totalCents,
+    };
+    if (doc.kind === "invoice") {
+      body.amountPaidCents = Number(doc.amountPaidCents) || 0;
+      body.balanceCents = totals.totalCents - body.amountPaidCents;
+      body.quoteId = doc.quoteId || null;
+      body.quoteNumber = doc.quoteNumber || "";
+    }
+    return body;
+  }
+
+  async function saveEditor() {
+    readEditorFromDom();
+    const doc = S.editor;
+    if (!doc || doc.status !== "draft") return;
+    if (!doc.customerId) return;
+    if (Notes.notesLookLikeAccessSecret(doc.notes) && !S.codeOk) {
+      const ok = await confirmBox(
+        "These notes may contain a code",
+        "Never save door codes, alarm codes or where keys are kept. Save these notes anyway?",
+        "Save anyway"
+      );
+      if (!ok) { setSave("idle"); return; }
+      S.codeOk = true;
+    }
+    const kind = doc.kind === "invoice" ? "invoices" : "quotes";
+    const payload = editorPayload(doc);
+    if (!doc.id) {
+      const saved = await Store.saveNew(S.db, kind, payload, S.me);
+      doc.id = saved.id;
+      doc.number = saved.number;
+      S.docId = saved.id;
+    } else {
+      await Store.saveDraft(S.db, kind, doc.id, payload, S.me);
+    }
+  }
+
+  function queueEditorSave() {
+    if (!S.editor || S.editor.status !== "draft") return;
+    queueSave(() => saveEditor());
+  }
+
+  function reasonBox(title, body, okLabel) {
+    return new Promise(resolve => {
+      let dlg = $("#invDlg");
+      if (!dlg) {
+        dlg = document.createElement("dialog");
+        dlg.id = "invDlg";
+        document.body.appendChild(dlg);
+      }
+      dlg.innerHTML = `<form method="dialog" novalidate><h2>${esc(title)}</h2><p>${esc(body)}</p>
+        <label>Reason<textarea id="voidReason"></textarea></label>
+        <div class="dlg-actions">
+          <button class="btn" type="button" data-no>Cancel</button>
+          <button class="btn primary" type="button" data-yes>${esc(okLabel || "Yes")}</button>
+        </div></form>`;
+      const done = v => { dlg.close(); resolve(v); };
+      dlg.querySelector("[data-no]").onclick = () => done(null);
+      dlg.querySelector("[data-yes]").onclick = () => done(String(dlg.querySelector("#voidReason").value || "").trim());
+      dlg.showModal();
+    });
+  }
+
   function bind() {
     document.addEventListener("click", async ev => {
       if (!active()) return;
       const sub = ev.target.closest("[data-inv]");
       if (sub) { go(sub.dataset.inv); return; }
+      if (ev.target.closest("[data-new-quote]")) { go("quote", "new"); return; }
+      if (ev.target.closest("[data-new-invoice]")) { go("invoice", "new"); return; }
+      const openDoc = ev.target.closest("[data-open-doc]");
+      if (openDoc) { go(openDoc.dataset.openDoc, openDoc.dataset.id); return; }
+      const cleanTypeBtn = ev.target.closest("[data-clean-type]");
+      if (cleanTypeBtn && S.editor && S.editor.status === "draft") {
+        readEditorFromDom();
+        S.editor.cleanType = Docs.normalizeCleanType(cleanTypeBtn.dataset.cleanType);
+        Docs.syncJobLine(S.editor);
+        render();
+        queueEditorSave();
+        return;
+      }
+      const cleanLevelBtn = ev.target.closest("[data-clean-level]");
+      if (cleanLevelBtn && S.editor && S.editor.status === "draft") {
+        readEditorFromDom();
+        S.editor.cleanLevel = Docs.normalizeCleanLevel(cleanLevelBtn.dataset.cleanLevel);
+        Docs.syncJobLine(S.editor);
+        render();
+        queueEditorSave();
+        return;
+      }
+      if (ev.target.closest("[data-mark-sent]")) {
+        readEditorFromDom();
+        const doc = S.editor;
+        if (!doc || !doc.customerId) { toast("Choose a customer before marking this sent."); return; }
+        const job = doc.lines && doc.lines[0];
+        if (!Docs.isLegacyLines(doc.lines) && (!job || job.qty === "" || job.qty == null || job.rateCents == null)) {
+          toast("Enter the hours and hourly rate before marking this sent.");
+          return;
+        }
+        const ok = await confirmBox("Mark as sent?", "After this, the quote or invoice is locked. You can still share the PDF.", "Mark as sent");
+        if (!ok) return;
+        await flushSave(false);
+        await saveEditor();
+        const settings = { ...D.DEFAULT_SETTINGS, ...(S.settings || {}) };
+        const snap = Docs.buildSnapshot({ ...doc, ...editorPayload(doc) }, settings, Money);
+        const kind = doc.kind === "invoice" ? "invoices" : "quotes";
+        await S.db.doc(kind + "/" + doc.id).set({
+          status: "sent",
+          snapshot: snap,
+          sentAt: firebase.firestore.FieldValue.serverTimestamp(),
+          ...stamp(false),
+        }, { merge: true });
+        doc.status = "sent";
+        doc.snapshot = snap;
+        render();
+        return;
+      }
+      if (ev.target.closest("[data-del-draft]")) {
+        const doc = S.editor;
+        if (!doc) return;
+        const ok = await confirmBox("Delete this draft?", "This draft will be removed. Sent documents cannot be deleted.", "Delete draft");
+        if (!ok) return;
+        if (doc.id) await S.db.doc((doc.kind === "invoice" ? "invoices" : "quotes") + "/" + doc.id).delete();
+        go(doc.kind === "invoice" ? "invoices" : "quotes");
+        return;
+      }
+      if (ev.target.closest("[data-accept]") || ev.target.closest("[data-decline]")) {
+        const doc = S.editor;
+        const accepted = !!ev.target.closest("[data-accept]");
+        const ok = await confirmBox(accepted ? "Mark this quote accepted?" : "Mark this quote declined?", "You can do this by hand for now. A customer link comes later.", accepted ? "Mark accepted" : "Mark declined");
+        if (!ok) return;
+        const status = accepted ? "accepted" : "declined";
+        await S.db.doc("quotes/" + doc.id).set({
+          status,
+          [accepted ? "acceptedAt" : "declinedAt"]: firebase.firestore.FieldValue.serverTimestamp(),
+          ...stamp(false),
+        }, { merge: true });
+        doc.status = status;
+        render();
+        return;
+      }
+      if (ev.target.closest("[data-make-invoice]")) {
+        const doc = S.editor;
+        const inv = await Store.createInvoiceFromQuote(S.db, doc.id, S.me, Docs.todayYmd());
+        go("invoice", inv.id);
+        return;
+      }
+      if (ev.target.closest("[data-void]")) {
+        const doc = S.editor;
+        const reason = await reasonBox("Void this invoice?", "A void invoice stays on file and cannot be deleted.", "Void invoice");
+        if (reason == null) return;
+        if (!reason) { toast("Enter a reason to void this invoice."); return; }
+        await S.db.doc("invoices/" + doc.id).set({
+          status: "void",
+          voidReason: reason,
+          voidedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          ...stamp(false),
+        }, { merge: true });
+        doc.status = "void";
+        doc.voidReason = reason;
+        render();
+        return;
+      }
+      if (ev.target.closest("[data-pdf]")) {
+        readEditorFromDom();
+        const doc = S.editor || currentDoc();
+        try {
+          await Pdf.shareOrDownload(doc, { ...D.DEFAULT_SETTINGS, ...(S.settings || {}) });
+        } catch (e) {
+          console.error(e);
+          toast("Could not make the PDF. Try again.");
+        }
+        return;
+      }
       if (ev.target.closest("[data-new-customer]")) { go("customer", "new"); return; }
       const open = ev.target.closest("[data-open]");
       if (open) { go("customer", open.dataset.open); return; }
@@ -546,6 +980,11 @@
       if (S.view === "settings" && ev.target.closest("#setForm, #taxSection")) {
         queueSave(() => saveSettings());
       }
+      if ((S.view === "quote" || S.view === "invoice") && ev.target.closest("#docForm")) {
+        readEditorFromDom();
+        refreshLiveTotal();
+        queueEditorSave();
+      }
       if (S.view === "services" && ev.target.dataset.sf === "name") {
         const id = ev.target.closest("[data-svc]")?.dataset.svc;
         if (id) queueSave(() => saveService(id, { name: ev.target.value }));
@@ -565,6 +1004,19 @@
       if (S.view === "services" && ev.target.dataset.sf === "taxable") {
         const id = ev.target.closest("[data-svc]")?.dataset.svc;
         if (id) queueSave(() => saveService(id, { taxable: ev.target.checked }));
+      }
+      if ((S.view === "quote" || S.view === "invoice") && ev.target.closest("#docForm")) {
+        if (ev.target.id === "docCustomer") {
+          readEditorFromDom();
+          const customer = S.customers.find(c => c.id === S.editor.customerId);
+          S.editor.addressIndex = 0;
+          S.editor.serviceAddress = customer && customer.serviceAddresses ? customer.serviceAddresses[0] : null;
+          render();
+        } else {
+          readEditorFromDom();
+          refreshLiveTotal();
+        }
+        queueEditorSave();
       }
     });
   }

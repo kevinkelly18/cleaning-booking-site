@@ -5,9 +5,9 @@
  * creation time. Changing a service or customer later must never rewrite
  * an existing quote or invoice.
  *
- * Numbering (Stage 2): counters/quotes and counters/invoices hold the next
- * number. Q-1001 and INV-1001 are assigned in a Firestore transaction.
- * Stage 1 does not create counter documents.
+ * Numbering: counters/quotes and counters/invoices hold the next number.
+ * Q-1001 and INV-1001 are assigned on first save, in a Firestore transaction
+ * that writes the counter and the document together.
  *
  * Roles: members/{uid} with role "owner" now. A future "staff" role can be
  * added on the same documents without changing Stage 1 owner checks.
@@ -26,11 +26,12 @@
   const DEFAULT_SETTINGS = {
     businessName: "Kristally Klean",
     phone: "604-928-5845",
-    email: "kristallyklean@gmail.com",
+    email: "krista0509@hotmail.com",
     locationLine: "Langley, BC",
     logoPath: BRAND.logoPath,
     brandColors: { ...BRAND },
-    paymentInstructions: "Please pay by e-transfer to kristallyklean@gmail.com, or by cash or cheque.",
+    paymentInstructions: "Please pay by e-transfer to krista0509@hotmail.com, or by cash or cheque.",
+    settingsVersion: 1,
     defaultTerms: "Due on receipt",
     quoteExpiryDays: 30,
     taxEnabled: false,

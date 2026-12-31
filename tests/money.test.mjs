@@ -38,6 +38,12 @@ test("line total uses quantity times rate cents", () => {
   assert.equal(M.lineTotalCents({ qty: 1.5, rateCents: 1001 }), 1502);
 });
 
+test("odd-cent line total rounds half up: 2.33 hours at $47.50", () => {
+  // 2.33 * 4750 = 11067.5 cents, rounds to 11068
+  assert.equal(M.lineTotalCents({ qty: 2.33, rateCents: 4750 }), 11068);
+  assert.equal(M.lineTotalCents({ hours: 2.33, rateCents: 4750 }), 11068);
+});
+
 test("tax off leaves the total equal to the subtotal", () => {
   const lines = [
     { amountCents: 10000, taxable: true },

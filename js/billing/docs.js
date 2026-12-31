@@ -1,0 +1,274 @@
+/*
+ * Quote and invoice document helpers.
+ * Screen totals, PDF totals, and later customer pages all use money.js.
+ *
+ * Numbers are assigned on first save, inside a Firestore transaction, so
+ * drafts already have Q-1001 or INV-1001. A failed save does not consume a
+ * number because the counter and the document are written together.
+ *
+ * Changing a service later never rewrites a line. The line copies the
+ * service name and taxable flag when the line is created.
+ */
+(function (root) {
+  const QUOTE_STATUSES = ["draft", "sent", "accepted", "declined"];
+  const INVOICE_STATUSES = ["draft", "sent", "void", "partly_paid", "paid", "overdue"];
+  const CLEAN_TYPES = ["home", "office", "moveout"];
+  const CLEAN_LEVELS = ["standard", "deep"];
+  const BILLING_EMAIL = "krista0509@hotmail.com";
+  const BILLING_PAY = "Please pay by e-transfer to krista0509@hotmail.com, or by cash or cheque.";
+
+  function normalizeCleanType(value) {
+    return CLEAN_TYPES.indexOf(value) >= 0 ? value : "home";
+  }
+
+  function normalizeCleanLevel(value) {
+    return CLEAN_LEVELS.indexOf(value) >= 0 ? value : "standard";
+  }
+
+  function cleanTypeLabel(value) {
+    const type = normalizeCleanType(value);
+    if (type === "office") return "Office cleaning";
+    if (type === "moveout") return "Move-out clean";
+    return "Home cleaning";
+  }
+
+  function cleanLevelLabel(value) {
+    return normalizeCleanLevel(value) === "deep" ? "Deep clean" : "Standard clean";
+  }
+
+  function cleanListLabel(doc) {
+    const type = normalizeCleanType(doc && doc.cleanType);
+    const shortType = type === "office" ? "Office" : (type === "moveout" ? "Move-out" : "Home");
+    const shortLevel = normalizeCleanLevel(doc && doc.cleanLevel) === "deep" ? "Deep" : "Standard";
+    return shortType + ", " + shortLevel;
+  }
+
+  function formatNumber(kind, seq) {
+    const prefix = kind === "invoices" ? "INV-" : "Q-";
+    return prefix + String(seq);
+  }
+
+  function lineFromService(service, qty, rateCents) {
+    return {
+      serviceId: service && service.id ? service.id : null,
+      description: service && service.name ? service.name : "",
+      qty: qty == null ? "" : qty,
+      rateCents: rateCents == null ? null : rateCents,
+      taxable: !!(service && service.taxable),
+    };
+  }
+
+  function customLine() {
+    return { serviceId: null, description: "", qty: "", rateCents: null, taxable: false };
+  }
+
+  function jobDescription(cleanType, cleanLevel) {
+    return cleanTypeLabel(cleanType) + ", " + cleanLevelLabel(cleanLevel);
+  }
+
+  function isLegacyLines(lines) {
+    return Array.isArray(lines) && lines.length > 1;
+  }
+
+  function jobLine(doc, taxable) {
+    const existing = doc && doc.lines && doc.lines[0] ? doc.lines[0] : {};
+    return {
+      serviceId: null,
+      description: jobDescription(doc && doc.cleanType, doc && doc.cleanLevel),
+      qty: existing.qty == null ? "" : existing.qty,
+      rateCents: existing.rateCents == null || existing.rateCents === "" ? null : existing.rateCents,
+      taxable: taxable == null ? !!existing.taxable : !!taxable,
+    };
+  }
+
+  function syncJobLine(doc) {
+    if (!doc || isLegacyLines(doc.lines)) return doc;
+    const line = jobLine(doc);
+    doc.lines = [line];
+    return doc;
+  }
+
+  function priceLines(lines, money) {
+    return (lines || []).map(line => {
+      const qty = line.qty === "" || line.qty == null ? 0 : Number(line.qty);
+      const rateCents = line.rateCents == null || line.rateCents === "" ? 0 : money.parseCad(
+        typeof line.rateCents === "number" ? (line.rateCents / 100).toFixed(2) : line.rateCents
+      );
+      const cents = typeof line.rateCents === "number" ? line.rateCents : (rateCents == null ? 0 : rateCents);
+      const amountCents = money.lineTotalCents({ qty, rateCents: cents });
+      return { ...line, qty, rateCents: cents, amountCents };
+    });
+  }
+
+  function totalsFor(lines, tax, money) {
+    const priced = (lines || []).map(line => ({
+      amountCents: line.amountCents != null ? line.amountCents : money.lineTotalCents(line),
+      taxable: !!line.taxable,
+    }));
+    return money.computeTotals(priced, tax);
+  }
+
+  function displayQuoteStatus(quote, today) {
+    const status = quote && quote.status ? quote.status : "draft";
+    if (status === "accepted" || status === "declined" || status === "draft") return status;
+    if (status === "sent" && quote.expiryDate && today && quote.expiryDate < today) return "expired";
+    return status;
+  }
+
+  function displayInvoiceStatus(invoice) {
+    return (invoice && invoice.status) || "draft";
+  }
+
+  function homeTotals(quotes, invoices, today) {
+    let outstandingCents = 0;
+    let awaitingReplyCents = 0;
+    let draftCents = 0;
+    let draftCount = 0;
+    for (const quote of quotes || []) {
+      const status = displayQuoteStatus(quote, today);
+      const total = Number(quote.totalCents) || 0;
+      if (status === "draft") { draftCents += total; draftCount += 1; }
+      if (status === "sent") awaitingReplyCents += total;
+    }
+    for (const invoice of invoices || []) {
+      const status = displayInvoiceStatus(invoice);
+      const total = Number(invoice.totalCents) || 0;
+      const paid = Number(invoice.amountPaidCents) || 0;
+      if (status === "draft") { draftCents += total; draftCount += 1; }
+      if (status === "sent" || status === "partly_paid" || status === "overdue") {
+        outstandingCents += Math.max(0, total - paid);
+      }
+    }
+    return { outstandingCents, awaitingReplyCents, draftCents, draftCount };
+  }
+
+  function businessFromSettings(settings) {
+    const s = settings || {};
+    return {
+      businessName: s.businessName || "Kristally Klean",
+      phone: s.phone || "604-928-5845",
+      email: s.email || BILLING_EMAIL,
+      locationLine: s.locationLine || "Langley, BC",
+      logoPath: s.logoPath || "favicon.svg",
+      brandColors: s.brandColors || { accent: "#1d6b45", lemon: "#f3e2a8", bg: "#f4efe6" },
+    };
+  }
+
+  function buildSnapshot(doc, settings, money) {
+    const tax = {
+      enabled: !!(doc.taxEnabled != null ? doc.taxEnabled : settings && settings.taxEnabled),
+      name: doc.taxName || (settings && settings.taxName) || "GST",
+      rateBps: doc.taxRateBps != null ? doc.taxRateBps : ((settings && settings.taxRateBps) || 0),
+    };
+    const lines = priceLines(doc.lines || [], money);
+    const totals = totalsFor(lines, tax, money);
+    return {
+      business: businessFromSettings(settings),
+      customer: {
+        name: doc.customerName || "",
+        phone: doc.customerPhone || "",
+        email: doc.customerEmail || "",
+      },
+      serviceAddress: doc.serviceAddress || null,
+      lines,
+      notes: doc.notes || "",
+      tax,
+      totals,
+      paymentInstructions: (settings && settings.paymentInstructions) || BILLING_PAY,
+      cleanType: normalizeCleanType(doc.cleanType),
+      cleanLevel: normalizeCleanLevel(doc.cleanLevel),
+      terms: doc.terms || (settings && settings.defaultTerms) || "Due on receipt",
+      number: doc.number || "",
+      issueDate: doc.issueDate || "",
+      expiryDate: doc.expiryDate || "",
+      dueDate: doc.dueDate || "",
+      serviceDate: doc.serviceDate || "",
+      kind: doc.kind || "quote",
+    };
+  }
+
+  function invoiceFromQuote(quote, settings, today, money) {
+    const tax = {
+      enabled: !!quote.taxEnabled,
+      name: quote.taxName || "GST",
+      rateBps: quote.taxRateBps || 0,
+    };
+    const lines = priceLines(quote.lines || [], money);
+    const totals = totalsFor(lines, tax, money);
+    return {
+      kind: "invoice",
+      status: "draft",
+      quoteId: quote.id || null,
+      quoteNumber: quote.number || "",
+      customerId: quote.customerId || "",
+      customerName: quote.customerName || "",
+      customerEmail: quote.customerEmail || "",
+      customerPhone: quote.customerPhone || "",
+      serviceAddress: quote.serviceAddress || null,
+      cleanType: normalizeCleanType(quote.cleanType),
+      cleanLevel: normalizeCleanLevel(quote.cleanLevel),
+      lines,
+      notes: quote.notes || "",
+      issueDate: today,
+      dueDate: today,
+      serviceDate: quote.serviceDate || today,
+      terms: (settings && settings.defaultTerms) || "Due on receipt",
+      taxEnabled: tax.enabled,
+      taxName: tax.name,
+      taxRateBps: tax.rateBps,
+      subtotalCents: totals.subtotalCents,
+      taxableSubtotalCents: totals.taxableSubtotalCents,
+      taxCents: totals.taxCents,
+      totalCents: totals.totalCents,
+      amountPaidCents: 0,
+      balanceCents: totals.totalCents,
+    };
+  }
+
+  function addDays(ymd, days) {
+    const [y, m, d] = String(ymd).split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + Number(days || 0)));
+    return dt.toISOString().slice(0, 10);
+  }
+
+  function todayYmd(date) {
+    const d = date || new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return y + "-" + m + "-" + day;
+  }
+
+  const api = {
+    QUOTE_STATUSES,
+    INVOICE_STATUSES,
+    CLEAN_TYPES,
+    CLEAN_LEVELS,
+    BILLING_EMAIL,
+    BILLING_PAY,
+    normalizeCleanType,
+    normalizeCleanLevel,
+    cleanTypeLabel,
+    cleanLevelLabel,
+    cleanListLabel,
+    jobDescription,
+    isLegacyLines,
+    jobLine,
+    syncJobLine,
+    formatNumber,
+    lineFromService,
+    customLine,
+    priceLines,
+    totalsFor,
+    displayQuoteStatus,
+    displayInvoiceStatus,
+    homeTotals,
+    buildSnapshot,
+    invoiceFromQuote,
+    businessFromSettings,
+    addDays,
+    todayYmd,
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.BillingDocs = api;
+})(this);
