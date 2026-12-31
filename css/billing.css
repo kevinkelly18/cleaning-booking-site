@@ -73,26 +73,27 @@
   width: 100%;
   font-size: 1.05rem;
 }
-.invoices-app .preview-banner {
-  background: var(--inv-lemon);
-  color: var(--inv-lemon-fg);
-  border-radius: 10px;
-  padding: 12px 14px;
-  font-weight: 700;
-}
 .invoices-app .stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
-.invoices-app .stat .soon {
-  display: block;
-  margin-top: 4px;
-  font-size: .78rem;
-  color: var(--inv-muted);
-}
 .invoices-app .actions { display: grid; gap: 10px; }
-.invoices-app .coming { font-size: .82rem; color: var(--inv-muted); text-align: center; margin-top: 6px; }
+.invoices-app .help-page h2 {
+  font-size: 1.45rem;
+  margin: 0 0 8px;
+}
+.invoices-app .help-page h3 {
+  font-size: 1.2rem;
+  margin: 0 0 8px;
+}
+.invoices-app .help-page ol {
+  margin: 0;
+  padding-left: 1.3rem;
+}
+.invoices-app .help-page li {
+  margin: 0 0 6px;
+}
 .invoices-app .search,
 .invoices-app .field input,
 .invoices-app .field select,

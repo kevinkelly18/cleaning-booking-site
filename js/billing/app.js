@@ -17,6 +17,7 @@
   const Links = window.BillingLinks;
   const Pdf = window.BillingPdf;
   const Recurring = window.BillingRecurring;
+  const Backup = window.BillingBackup;
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const $ = s => document.querySelector(s);
 
@@ -100,7 +101,7 @@
       await job();
       setSave("saved");
     } catch (e) {
-      console.error(e);
+      console.error("Could not save invoices.");
       pending = job;
       setSave("error");
       if (force) toast("Couldn't save. Check your connection and tap to retry.");
@@ -115,7 +116,7 @@
         dlg.id = "invDlg";
         document.body.appendChild(dlg);
       }
-      dlg.innerHTML = `<form method="dialog" novalidate><h2>${esc(title)}</h2><p>${body}</p>
+      dlg.innerHTML = `<form method="dialog" novalidate><h2>${esc(title)}</h2><p>${esc(body)}</p>
         <div class="dlg-actions">
           <button class="btn" type="button" data-no>Cancel</button>
           <button class="btn primary" type="button" data-yes>${esc(okLabel || "Yes")}</button>
@@ -273,7 +274,7 @@
         }, { merge: true });
       }
     } catch (e) {
-      console.error(e);
+      console.error("Could not update the quote from the customer reply.");
     } finally {
       S.syncing = false;
     }
@@ -290,6 +291,7 @@
       <button type="button" data-inv="services" aria-selected="${cur === "services"}">Services</button>
       <button type="button" data-inv="settings" aria-selected="${cur === "settings"}">Settings</button>
       <button type="button" data-inv="export" aria-selected="${cur === "export"}">Export</button>
+      <button type="button" data-inv="help" aria-selected="${cur === "help"}">Help</button>
     </nav>`;
   }
 
@@ -307,9 +309,13 @@
     const t = Docs.homeTotals(S.quotes, S.invoices, today, { overdueAfterDays: overdueDays(), payments: S.payments });
     const ready = recurringDraftCount();
     const notice = S.recurringNotice || {};
+    const backupDue = Backup.isDue(S.settings && S.settings.lastBackupAt, today);
+    const empty = !S.customers.length && !S.quotes.length && !S.invoices.length;
     return `
       ${ready ? `<div class="panel"><p class="note"><strong>${esc(String(ready))} recurring draft${ready === 1 ? "" : "s"} ready to review.</strong> Open Invoices to check ${ready === 1 ? "it" : "them"} before sending.</p></div>` : ""}
       ${notice.more ? `<div class="panel"><p class="note">More recurring drafts are waiting. Open this page again to make the next ones.</p></div>` : ""}
+      ${backupDue ? `<div class="panel" id="backupReminder"><p class="note">${S.settings && S.settings.lastBackupAt ? "The last billing backup is 30 days old or more." : "No billing backup has been downloaded yet."} Open Settings and download a backup. The file has customer details, so keep it private.</p><button class="btn" type="button" data-inv="settings">Open Settings</button></div>` : ""}
+      ${empty ? `<div class="panel"><h2>Start here</h2><p class="note">Add a customer, then make a quote. Help has the short steps.</p><button class="btn" type="button" data-inv="help">Open Help</button></div>` : ""}
       <div class="stats">
         <div class="stat"><div class="v">${esc(Money.formatCad(t.outstandingCents))}</div><div class="l">Total owed</div></div>
         <div class="stat"><div class="v">${esc(String(t.overdueCount))}</div><div class="l">Overdue</div></div>
@@ -886,6 +892,12 @@
         </div>
         <div class="field"><label for="s-overdue">Mark unpaid invoices overdue after N days</label><input id="s-overdue" data-set="overdueAfterDays" type="number" min="1" max="365" value="${esc(s.overdueAfterDays || 14)}"></div>
       </div>
+      <div class="panel" id="backupSection">
+        <h3>Backup</h3>
+        <p class="warn-box">This backup contains customer details. Keep the file private.</p>
+        <p class="note">Last backup: ${esc(s.lastBackupAt || "No backup yet")}</p>
+        <button class="btn primary big" type="button" data-download-backup>Download backup</button>
+      </div>
       <div class="panel" id="taxSection">
         <h3>Tax</h3>
         <p class="note">Tax is off because the business is not GST registered. No tax number is shown.</p>
@@ -912,6 +924,7 @@
     else if (S.view === "services") body = servicesView();
     else if (S.view === "settings") body = settingsView();
     else if (S.view === "export") body = exportView();
+    else if (S.view === "help") body = helpView();
     main.innerHTML = `<div class="invoices-app">${subnav()}${body}</div>`;
     setSave(S.save);
     const search = $("#listSearch");
@@ -932,6 +945,68 @@
     if (!S.exportFrom) S.exportFrom = today.slice(0, 8) + "01";
     if (!S.exportTo) S.exportTo = today;
     return { from: S.exportFrom, to: S.exportTo };
+  }
+
+  function helpSection(title, steps) {
+    return `<div class="panel"><h3>${esc(title)}</h3><ol>${steps.map(step => `<li>${esc(step)}</li>`).join("")}</ol></div>`;
+  }
+
+  function helpView() {
+    return `<div class="help-page">
+      <div class="section-head"><h2>How to</h2></div>
+      <p class="note">Short steps for quotes, invoices, payments, and backup.</p>
+      ${helpSection("Set up services", ["Open Services.", "Leave the cleans you offer checked.", "Uncheck a clean you do not offer.", "Add a custom clean if you need one.", "Changes save on their own."])}
+      ${helpSection("Add a customer", ["Open Customers.", "Tap Add customer.", "Enter the name, phone, email, and service address.", "Do not save door codes, alarm codes, or where keys are kept.", "Changes save on their own."])}
+      ${helpSection("Make and send a quote", ["Open Home and tap New quote.", "Choose the customer and the services.", "Enter the hours and the hourly rate. The price is hours times the rate.", "Check the total, then tap Mark as sent.", "After it is sent, the quote is locked."])}
+      ${helpSection("Share the quote link", ["Open the sent quote.", "Tap Create share link.", "Copy the link, or use Share.", "Send that link to the customer.", "The customer can accept or decline on the quote page.", "Tap Revoke link if the link should stop working."])}
+      ${helpSection("Turn an accepted quote into an invoice", ["Open the accepted quote.", "Tap Create invoice.", "Check the draft invoice.", "Tap Mark as sent when it is ready."])}
+      ${helpSection("Send the PDF", ["Open the sent quote or invoice.", "Tap Share PDF, or download the PDF.", "Send the PDF by email or text.", "Documents show Langley, BC, 604-928-5845, and krista0509@hotmail.com."])}
+      ${helpSection("Record an e-transfer or cash payment", ["Open the sent invoice.", "Enter the amount and the date.", "Choose E-transfer, Cash, or Cheque.", "Tap Record payment.", "Payments by e-transfer go to krista0509@hotmail.com.", "The balance updates after the payment is saved."])}
+      ${helpSection("Overdue", ["An unpaid invoice turns overdue after the number of days in Settings.", "Home shows how many invoices are overdue.", "Open the invoice and record the payment when it arrives.", "A paid invoice leaves the overdue list."])}
+      ${helpSection("Recurring cleans", ["Open Recurring and add a recurring clean.", "Choose the customer, services, hours, rate, and how often.", "When you open Invoices, due cleans make draft invoices.", "Review each draft before you mark it sent.", "Pause a recurring clean to stop new drafts. Resume it when you want drafts again."])}
+      ${helpSection("Search and export", ["Open Quotes or Invoices.", "Search by name, number, or amount.", "Open Export to download invoices or payments for a date range.", "The export leaves out phone numbers, emails, and addresses."])}
+      ${helpSection("Backup", ["Open Settings.", "Read the warning. The backup file contains customer details. Keep it private.", "Tap Download backup.", "Save the file somewhere private.", "Settings shows the last backup date.", "Home reminds you if there is no backup, or the last backup is 30 days old.", "This version does not restore a backup from the file."])}
+    </div>`;
+  }
+
+  async function readCollection(name) {
+    const snap = await S.db.collection(name).get();
+    return snap.docs.map(doc => ({ id: doc.id, ...Backup.plain(doc.data()) }));
+  }
+
+  async function downloadBackup() {
+    const ok = await confirmBox("Download a backup?", "This file contains customer details. Keep it private.", "Download backup");
+    if (!ok) return;
+    try {
+      const today = Docs.todayYmd();
+      const settingsSnap = await S.db.doc("billing/settings").get();
+      const file = Backup.buildBackup({
+        exportedAt: new Date().toISOString(),
+        settings: settingsSnap.exists ? { id: settingsSnap.id, ...Backup.plain(settingsSnap.data()) } : {},
+        customers: await readCollection("billingCustomers"),
+        services: await readCollection("billingServices"),
+        quotes: await readCollection("quotes"),
+        invoices: await readCollection("invoices"),
+        payments: await readCollection("payments"),
+        recurring: await readCollection("recurringCleans"),
+        quoteLinks: await readCollection("quoteLinks"),
+        counters: await readCollection("counters"),
+      });
+      const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = Backup.filename(today);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      await S.db.doc("billing/settings").set({ lastBackupAt: today, ...stamp(false) }, { merge: true });
+      toast("Backup downloaded.");
+    } catch (e) {
+      console.error("Could not download the backup.");
+      toast("Could not download the backup. Try again.");
+    }
   }
 
   function exportView() {
@@ -1271,7 +1346,7 @@
         const settings = { ...D.DEFAULT_SETTINGS, ...(S.settings || {}) };
         S.recurringNotice = await Store.generateRecurringDrafts(S.db, S.me, Docs.todayYmd(), settings);
       } catch (e) {
-        console.error(e);
+        console.error("Could not make recurring drafts.");
       } finally {
         S.generating = false;
         generationJob = null;
@@ -1540,6 +1615,10 @@
         render();
         return;
       }
+      if (ev.target.closest("[data-download-backup]")) {
+        await downloadBackup();
+        return;
+      }
       const exportBtn = ev.target.closest("[data-export]");
       if (exportBtn) {
         if ($("#exportFrom")) S.exportFrom = $("#exportFrom").value;
@@ -1563,7 +1642,7 @@
           const pdfDoc = doc.kind === "invoice" ? { ...doc, payments: paymentsFor(doc.id) } : doc;
           await Pdf.shareOrDownload(pdfDoc, { ...D.DEFAULT_SETTINGS, ...(S.settings || {}) });
         } catch (e) {
-          console.error(e);
+          console.error("Could not make the PDF.");
           toast("Could not make the PDF. Try again.");
         }
         return;
@@ -1728,7 +1807,7 @@
     try {
       await ensureSetup();
     } catch (e) {
-      console.error(e);
+      console.error("Could not set up invoices.");
       $("#main").innerHTML = `<div class="empty">Could not set up invoices. Check that this account is an owner.</div>`;
       return;
     }

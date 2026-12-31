@@ -351,6 +351,82 @@ test("only the owner can save a valid recurring clean", async () => {
   await assertSucceeds(deleteDoc(doc(owner, "recurringCleans/r-ok")));
 });
 
+test("numbering counters cannot be rewound, skipped, or reused", async () => {
+  const owner = user("owner-uid", "owner@example.com");
+  await assertFails(updateDoc(doc(owner, "counters/quotes"), { next: 1000 }));
+  await assertFails(updateDoc(doc(owner, "counters/quotes"), { next: 1003 }));
+  await assertFails(updateDoc(doc(owner, "counters/quotes"), { next: 1005 }));
+  await assertFails(setDoc(doc(owner, "counters/invoices"), { next: 1001 }));
+  await assertFails(setDoc(doc(owner, "counters/invoices"), { next: 1100 }));
+  await assertSucceeds(setDoc(doc(owner, "counters/invoices"), { next: 1002 }));
+  await assertSucceeds(updateDoc(doc(owner, "counters/quotes"), { next: 1004 }));
+  await assertFails(updateDoc(doc(owner, "counters/quotes"), { next: 1004 }));
+  await assertFails(setDoc(doc(anon(), "counters/quotes"), { next: 1002 }));
+});
+
+test("draft numbers stay fixed and access-code fields are rejected", async () => {
+  const owner = user("owner-uid", "owner@example.com");
+  await assertFails(updateDoc(doc(owner, "quotes/q-draft"), { number: "Q-1099" }));
+  await assertFails(updateDoc(doc(owner, "invoices/i-draft"), { number: "INV-1099" }));
+  await assertFails(setDoc(doc(owner, "quotes/q-code"), {
+    status: "draft", number: "Q-1010", totalCents: 100, subtotalCents: 100, taxCents: 0, taxableSubtotalCents: 0,
+    cleanType: "home", cleanLevel: "standard", doorCode: "4521",
+  }));
+  await assertFails(setDoc(doc(owner, "invoices/i-code"), {
+    status: "draft", number: "INV-1010", totalCents: 100, subtotalCents: 100, taxCents: 0, taxableSubtotalCents: 0,
+    amountPaidCents: 0, cleanType: "home", cleanLevel: "standard", alarmCode: "9911",
+  }));
+  await assertFails(setDoc(doc(owner, "billingCustomers/c-code"), { name: "Pat Example", keyLocation: "under the mat" }));
+  await assertFails(setDoc(doc(owner, "billing/settings"), { businessName: "Kristally Klean", doorCode: "4521" }));
+});
+
+test("a payment cannot be larger than the invoice balance", async () => {
+  const owner = user("owner-uid", "owner@example.com");
+  const payment = {
+    invoiceId: "i-sent",
+    invoiceNumber: "INV-1002",
+    customerName: "Pat Example",
+    amountCents: 15001,
+    date: "2026-12-10",
+    method: "cash",
+    reference: "",
+    note: "",
+  };
+  await assertFails(setDoc(doc(owner, "payments/p-over"), payment));
+  await assertSucceeds(setDoc(doc(owner, "payments/p-full"), { ...payment, amountCents: 15000 }));
+});
+
+test("the owner cannot add private details to a quote link or use a short token", async () => {
+  const owner = user("owner-uid", "owner@example.com");
+  const open = "a".repeat(64);
+  await assertFails(updateDoc(doc(owner, "quoteLinks/" + open), { customerEmail: "pat.example@example.com" }));
+  await assertFails(updateDoc(doc(owner, "quoteLinks/" + open), { customerFirstName: "Patricia Example", notes: "Call 555-0101" }));
+  await assertSucceeds(updateDoc(doc(owner, "quoteLinks/" + open), {
+    status: "accepted",
+    respondedAt: serverTimestamp(),
+  }));
+  const payload = {
+    quoteId: "q-sent",
+    number: "Q-1002",
+    issueDate: "2026-03-01",
+    businessName: "Kristally Klean",
+    locationLine: "Langley, BC",
+    phone: "604-928-5845",
+    email: "krista0509@hotmail.com",
+    customerFirstName: "Pat",
+    cleanType: "home",
+    cleanLevel: "standard",
+    hours: 2,
+    rateCents: 5000,
+    totalCents: 10000,
+    notes: "",
+    status: "sent",
+    expiresOn: "2099-01-01",
+  };
+  await assertFails(setDoc(doc(owner, "quoteLinks/" + "f".repeat(32)), payload));
+  await assertFails(setDoc(doc(owner, "quoteLinks/" + "g".repeat(64)), { ...payload, doorCode: "4521" }));
+});
+
 test("a sent invoice can be voided with a reason and cannot be deleted", async () => {
   const owner = user("owner-uid", "owner@example.com");
   await assertFails(updateDoc(doc(owner, "invoices/i-sent"), { customerName: "Changed" }));

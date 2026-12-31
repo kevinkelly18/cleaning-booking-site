@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "test": "node --test tests/availability.test.mjs tests/money.test.mjs tests/notes.test.mjs tests/docs.test.mjs tests/recurring.test.mjs && firebase emulators:exec --only firestore,auth --project demo-crew \"node --test tests/rules.test.mjs && node --test tests/billing-rules.test.mjs && node --test tests/setup.test.mjs && node --test tests/store.test.mjs\"",
+    "test": "node --test tests/availability.test.mjs tests/money.test.mjs tests/notes.test.mjs tests/docs.test.mjs tests/recurring.test.mjs tests/backup.test.mjs && firebase emulators:exec --only firestore,auth --project demo-crew \"node --test tests/rules.test.mjs && node --test tests/billing-rules.test.mjs && node --test tests/setup.test.mjs && node --test tests/store.test.mjs\"",
     "e2e": "firebase emulators:exec --only firestore,auth --project demo-crew \"node tests/e2e.mjs\""
   },
   "keywords": [],

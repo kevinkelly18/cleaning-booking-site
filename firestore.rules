@@ -191,16 +191,25 @@ service cloud.firestore {
       allow update, delete: if isBillingOwner();
     }
 
+    function noAccessSecrets(d) {
+      return !d.keys().hasAny([
+        'doorCode', 'alarmCode', 'keyLocation', 'doorCodes', 'alarmCodes', 'keyLocations',
+        'accessCode', 'lockboxCode', 'garageCode', 'gateCode'
+      ]);
+    }
     match /billing/{docId} {
-      allow read, create, update: if isBillingOwner();
+      allow read: if isBillingOwner();
+      allow create, update: if isBillingOwner() && noAccessSecrets(request.resource.data);
       allow delete: if false;
     }
     match /billingCustomers/{id} {
-      allow read, create, update: if isBillingOwner();
+      allow read: if isBillingOwner();
+      allow create, update: if isBillingOwner() && noAccessSecrets(request.resource.data);
       allow delete: if false;
     }
     match /billingServices/{id} {
-      allow read, create, update: if isBillingOwner();
+      allow read: if isBillingOwner();
+      allow create, update: if isBillingOwner() && noAccessSecrets(request.resource.data);
       allow delete: if false;
     }
     function centsFields(d) {
@@ -244,6 +253,7 @@ service cloud.firestore {
         && quoteStatusOk(d.status)
         && centsOk(d)
         && cleanChoiceOk(d)
+        && noAccessSecrets(d)
         && d.number is string;
     }
     function centsOk(d) {
@@ -255,6 +265,7 @@ service cloud.firestore {
         && invoiceStatusOk(d.status)
         && centsFields(d)
         && cleanChoiceOk(d)
+        && noAccessSecrets(d)
         && d.amountPaidCents is int
         && d.number is string;
     }
@@ -263,7 +274,10 @@ service cloud.firestore {
       return resource.data.status == 'draft'
         && d.status in ['draft', 'sent']
         && centsFields(d)
-        && cleanChoiceOk(d);
+        && cleanChoiceOk(d)
+        && noAccessSecrets(d)
+        && d.number == resource.data.number
+        && d.get('numberSeq', 0) == resource.data.get('numberSeq', 0);
     }
     function sentQuoteUpdateOk() {
       let diff = request.resource.data.diff(resource.data).affectedKeys();
@@ -283,6 +297,9 @@ service cloud.firestore {
         && d.status in ['draft', 'sent']
         && centsFields(d)
         && cleanChoiceOk(d)
+        && noAccessSecrets(d)
+        && d.number == resource.data.number
+        && d.get('numberSeq', 0) == resource.data.get('numberSeq', 0)
         && d.amountPaidCents is int;
     }
     function sentInvoiceUpdateOk() {
@@ -317,14 +334,35 @@ service cloud.firestore {
         && d.get('customerName', '') is string && d.get('customerName', '').size() <= 100
         && d.get('reference', '') is string && d.get('reference', '').size() <= 80
         && d.get('note', '') is string && d.get('note', '').size() <= 300
+        && noAccessSecrets(d)
         && exists(invoicePath)
-        && get(invoicePath).data.status in ['sent', 'partly_paid', 'paid', 'overdue'];
+        && get(invoicePath).data.status in ['sent', 'partly_paid', 'paid', 'overdue']
+        && get(invoicePath).data.totalCents is int
+        && get(invoicePath).data.get('amountPaidCents', 0) + d.amountCents <= get(invoicePath).data.totalCents;
     }
 
     // Stage 2 numbering: counters/quotes and counters/invoices, updated in a transaction.
+    function counterIdOk(id) {
+      return id in ['quotes', 'invoices'];
+    }
+    // First save assigns 1001 and writes next = 1002. Later saves may only add 1.
+    function counterCreateOk(id) {
+      return counterIdOk(id)
+        && request.resource.data.keys().hasOnly(['next'])
+        && request.resource.data.next is int
+        && request.resource.data.next == 1002;
+    }
+    function counterUpdateOk(id) {
+      return counterIdOk(id)
+        && request.resource.data.keys().hasOnly(['next'])
+        && resource.data.next is int
+        && request.resource.data.next is int
+        && request.resource.data.next == resource.data.next + 1;
+    }
     match /counters/{id} {
       allow read: if isBillingOwner();
-      allow create, update: if isBillingOwner() && request.resource.data.next is int;
+      allow create: if isBillingOwner() && counterCreateOk(id);
+      allow update: if isBillingOwner() && counterUpdateOk(id);
       allow delete: if false;
     }
     match /quotes/{id} {
@@ -370,7 +408,8 @@ service cloud.firestore {
         && d.paused is bool
         && d.notes is string && d.notes.size() <= 500
         && ymdOk(d.nextDate)
-        && (d.get('lastOccurrenceDate', '') == '' || ymdOk(d.lastOccurrenceDate));
+        && (d.get('lastOccurrenceDate', '') == '' || ymdOk(d.lastOccurrenceDate))
+        && noAccessSecrets(d);
     }
     match /recurringCleans/{id} {
       allow read: if isBillingOwner();
@@ -381,7 +420,25 @@ service cloud.firestore {
     // link. Nobody except the owner may list links. A customer may only
     // accept or decline a sent link that has not expired.
     function quoteLinkTokenOk(token) {
-      return token.matches('[a-f0-9]{32,64}');
+      return token.matches('[a-f0-9]{64}');
+    }
+    function quoteLinkKeysOk(d) {
+      return d.keys().hasOnly([
+          'quoteId', 'number', 'issueDate', 'businessName', 'locationLine', 'phone', 'email',
+          'customerFirstName', 'cleanType', 'cleanLevel', 'services', 'hours', 'rateCents', 'totalCents',
+          'notes', 'status', 'expiresOn', 'respondedAt', 'responseNote'
+        ])
+        && noAccessSecrets(d);
+    }
+    function quoteLinkOwnerUpdateOk() {
+      let diff = request.resource.data.diff(resource.data).affectedKeys();
+      let d = request.resource.data;
+      let noteOk = !diff.hasAny(['responseNote'])
+        || (d.responseNote is string && d.responseNote.size() <= 300);
+      return quoteLinkKeysOk(d)
+        && d.status in ['sent', 'accepted', 'declined']
+        && diff.hasOnly(['status', 'respondedAt', 'responseNote'])
+        && noteOk;
     }
     function quoteLinkCreateOk(token) {
       let d = request.resource.data;
@@ -407,7 +464,8 @@ service cloud.firestore {
         && d.totalCents is int && d.totalCents >= 0
         && d.notes is string && d.notes.size() <= 500
         && d.status == 'sent'
-        && d.expiresOn is string && d.expiresOn.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
+        && d.expiresOn is string && d.expiresOn.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && noAccessSecrets(d);
     }
     function quoteLinkStillOpen() {
       let parts = resource.data.expiresOn.split('-');
@@ -430,7 +488,7 @@ service cloud.firestore {
       allow get: if true;
       allow list: if isBillingOwner();
       allow create: if isBillingOwner() && quoteLinkCreateOk(token);
-      allow update: if isBillingOwner() || quoteLinkRespondOk();
+      allow update: if (isBillingOwner() && quoteLinkOwnerUpdateOk()) || quoteLinkRespondOk();
       allow delete: if isBillingOwner();
     }
   }

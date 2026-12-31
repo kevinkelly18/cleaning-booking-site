@@ -85,7 +85,7 @@
   }
 
   async function start() {
-    if (!/^[a-f0-9]{32,64}$/.test(token)) {
+    if (!/^[a-f0-9]{64}$/.test(token)) {
       show(`${header()}<div class="panel"><p>This quote link is not valid.</p></div>`);
       return;
     }
@@ -126,7 +126,7 @@
         const fresh = await ref.get();
         show(quoteView(fresh.data(), false));
       } catch (e) {
-        console.error(e);
+        console.error("Could not save the quote reply.");
         show(`${header()}<div class="panel"><p>Could not save your answer. Please try again, or call 604-928-5845.</p></div>`);
       }
     };
