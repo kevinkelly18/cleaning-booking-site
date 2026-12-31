@@ -328,15 +328,15 @@
     const dis = locked ? "disabled" : "";
     const cleanType = Docs.normalizeCleanType(doc.cleanType);
     const cleanLevel = Docs.normalizeCleanLevel(doc.cleanLevel);
-    const typeButtons = [
+    const typeOptions = [
       ["home", "Home cleaning"],
       ["office", "Office cleaning"],
       ["moveout", "Move-out clean"],
-    ].map(([value, label]) => `<button type="button" data-clean-type="${value}" aria-pressed="${cleanType === value}" ${dis}>${label}</button>`).join("");
-    const levelButtons = [
+    ].map(([value, label]) => `<option value="${value}" ${cleanType === value ? "selected" : ""}>${label}</option>`).join("");
+    const levelOptions = [
       ["standard", "Standard clean"],
       ["deep", "Deep clean"],
-    ].map(([value, label]) => `<button type="button" data-clean-level="${value}" aria-pressed="${cleanLevel === value}" ${dis}>${label}</button>`).join("");
+    ].map(([value, label]) => `<option value="${value}" ${cleanLevel === value ? "selected" : ""}>${label}</option>`).join("");
     return `
       <div class="section-head">
         <h2>${esc(doc.number || "Draft")} · ${doc.kind === "invoice" ? "Invoice" : "Quote"}</h2>
@@ -346,14 +346,8 @@
       <div class="panel" id="docForm">
         <div class="field"><label>Customer</label><select id="docCustomer" ${dis}>${customerOptions(doc.customerId)}</select></div>
         <div class="field"><label>Service address</label><select id="docAddress" ${dis}>${addressOptions(customer, doc.addressIndex || 0)}</select></div>
-        <div class="field">
-          <label id="cleanTypeLabel">Type of clean</label>
-          <div class="seg" role="group" aria-labelledby="cleanTypeLabel">${typeButtons}</div>
-        </div>
-        <div class="field">
-          <label id="cleanLevelLabel">Clean level</label>
-          <div class="seg two" role="group" aria-labelledby="cleanLevelLabel">${levelButtons}</div>
-        </div>
+        <div class="field"><label for="docCleanType">Type of clean</label><select id="docCleanType" ${dis}>${typeOptions}</select></div>
+        <div class="field"><label for="docCleanLevel">Clean level</label><select id="docCleanLevel" ${dis}>${levelOptions}</select></div>
         ${legacy ? `<div class="section-head"><h3>Lines</h3></div>` : ""}
         <div class="list">${lines}</div>
         <div class="grid2">
@@ -667,6 +661,8 @@
       doc.addressIndex = idx;
       doc.serviceAddress = (customer.serviceAddresses && customer.serviceAddresses[idx]) || null;
     }
+    if ($("#docCleanType")) doc.cleanType = $("#docCleanType").value;
+    if ($("#docCleanLevel")) doc.cleanLevel = $("#docCleanLevel").value;
     doc.cleanType = Docs.normalizeCleanType(doc.cleanType);
     doc.cleanLevel = Docs.normalizeCleanLevel(doc.cleanLevel);
     if ($("#docIssue")) doc.issueDate = $("#docIssue").value;
@@ -1006,6 +1002,13 @@
         if (id) queueSave(() => saveService(id, { taxable: ev.target.checked }));
       }
       if ((S.view === "quote" || S.view === "invoice") && ev.target.closest("#docForm")) {
+        if (ev.target.id === "docCleanType" || ev.target.id === "docCleanLevel") {
+          readEditorFromDom();
+          Docs.syncJobLine(S.editor);
+          render();
+          queueEditorSave();
+          return;
+        }
         if (ev.target.id === "docCustomer") {
           readEditorFromDom();
           const customer = S.customers.find(c => c.id === S.editor.customerId);
