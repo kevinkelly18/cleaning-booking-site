@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "test": "node --test tests/availability.test.mjs && firebase emulators:exec --only firestore --project demo-crew \"node --test tests/rules.test.mjs\"",
+    "test": "node --test tests/availability.test.mjs tests/money.test.mjs tests/notes.test.mjs && firebase emulators:exec --only firestore --project demo-crew \"node --test tests/rules.test.mjs && node --test tests/billing-rules.test.mjs\"",
     "e2e": "firebase emulators:exec --only firestore,auth --project demo-crew \"node tests/e2e.mjs\""
   },
   "keywords": [],

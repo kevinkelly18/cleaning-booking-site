@@ -170,5 +170,59 @@ service cloud.firestore {
       allow read: if isOffice() || (verified() && email == authEmail());
       allow write: if isOwner();
     }
+
+    // Billing (quotes and invoices). Invite-only. No public sign-up.
+    // Access is by members/{uid} with role "owner". A future "staff" role
+    // can live on the same documents. Existing staff/{email} owners may
+    // create their own members/{uid} record the first time they open billing.
+    function memberPath() {
+      return /databases/$(database)/documents/members/$(request.auth.uid);
+    }
+    function isBillingOwner() {
+      return verified()
+        && exists(memberPath())
+        && get(memberPath()).data.role == 'owner';
+    }
+
+    match /members/{uid} {
+      allow read: if verified() && (request.auth.uid == uid || isBillingOwner());
+      allow create: if verified() && request.auth.uid == uid && isOwner()
+        && request.resource.data.role == 'owner';
+      allow update, delete: if isBillingOwner();
+    }
+
+    match /billing/{docId} {
+      allow read, create, update: if isBillingOwner();
+      allow delete: if false;
+    }
+    match /billingCustomers/{id} {
+      allow read, create, update: if isBillingOwner();
+      allow delete: if false;
+    }
+    match /billingServices/{id} {
+      allow read, create, update: if isBillingOwner();
+      allow delete: if false;
+    }
+    // Stage 2 numbering: counters/quotes and counters/invoices, updated in a transaction.
+    match /counters/{id} {
+      allow read, write: if isBillingOwner();
+    }
+    match /quotes/{id} {
+      allow read, write: if isBillingOwner();
+    }
+    match /invoices/{id} {
+      allow read, write: if isBillingOwner();
+    }
+    match /payments/{id} {
+      allow read, write: if isBillingOwner();
+    }
+    match /recurringCleans/{id} {
+      allow read, write: if isBillingOwner();
+    }
+    // Stage 3 placeholder: a public quote-link read path will be added later
+    // using a long random token. Do not open any public read yet.
+    match /quoteLinks/{token} {
+      allow read, write: if isBillingOwner();
+    }
   }
 }

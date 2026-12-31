@@ -1,0 +1,197 @@
+/* Invoices tab only. Scoped so other admin.html tabs keep their look.
+   Light mode only inside this tab. Large tap targets for phone use. */
+.invoices-app {
+  --inv-bg: #f3f6f8;
+  --inv-surface: #ffffff;
+  --inv-sunk: #e8eef2;
+  --inv-line: #d3dde4;
+  --inv-fg: #142430;
+  --inv-muted: #587080;
+  --inv-accent: #1f4fd1;
+  --inv-accent-fg: #ffffff;
+  --inv-accent-soft: #e3eafc;
+  --inv-lemon: #f6e27a;
+  --inv-lemon-fg: #3a3000;
+  --inv-ok: #17794a;
+  --inv-ok-soft: #dcf2e6;
+  --inv-warn: #9a5b00;
+  --inv-warn-soft: #fbecd2;
+  --inv-bad: #b3261e;
+  --inv-bad-soft: #fbe2df;
+  /* Keep this tab light even if the phone is in dark mode. Other tabs are unchanged. */
+  --bg: #f3f6f8;
+  --surface: #ffffff;
+  --sunk: #e8eef2;
+  --line: #d3dde4;
+  --fg: #142430;
+  --muted: #587080;
+  --accent: #1f4fd1;
+  --accent-fg: #ffffff;
+  --accent-soft: #e3eafc;
+  --lemon: #f6e27a;
+  --lemon-fg: #3a3000;
+  --ok: #17794a;
+  --ok-soft: #dcf2e6;
+  --warn: #9a5b00;
+  --warn-soft: #fbecd2;
+  --bad: #b3261e;
+  --bad-soft: #fbe2df;
+  --shadow: 0 1px 2px rgba(20,36,48,.06), 0 4px 16px rgba(20,36,48,.06);
+  color-scheme: light;
+  color: var(--inv-fg);
+  background: var(--inv-bg);
+  display: grid;
+  gap: 16px;
+}
+.invoices-app .subnav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.invoices-app .subnav button {
+  min-height: 44px;
+  border: 1px solid var(--inv-line);
+  background: var(--inv-surface);
+  border-radius: 999px;
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--inv-muted);
+}
+.invoices-app .subnav button[aria-selected="true"] {
+  background: var(--inv-accent);
+  border-color: var(--inv-accent);
+  color: var(--inv-accent-fg);
+}
+.invoices-app .btn {
+  min-height: 44px;
+  padding: 10px 16px;
+}
+.invoices-app .btn.big {
+  min-height: 52px;
+  width: 100%;
+  font-size: 1.05rem;
+}
+.invoices-app .preview-banner {
+  background: var(--inv-lemon);
+  color: var(--inv-lemon-fg);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-weight: 700;
+}
+.invoices-app .stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.invoices-app .stat .soon {
+  display: block;
+  margin-top: 4px;
+  font-size: .78rem;
+  color: var(--inv-muted);
+}
+.invoices-app .actions { display: grid; gap: 10px; }
+.invoices-app .coming { font-size: .82rem; color: var(--inv-muted); text-align: center; margin-top: 6px; }
+.invoices-app .search,
+.invoices-app .field input,
+.invoices-app .field select,
+.invoices-app .field textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--inv-line);
+  border-radius: 8px;
+  background: var(--inv-bg);
+  font-size: 16px;
+}
+.invoices-app .field { display: grid; gap: 6px; min-width: 0; }
+.invoices-app .field label { font-size: .82rem; font-weight: 700; color: var(--inv-muted); }
+.invoices-app .field textarea { min-height: 96px; resize: vertical; }
+.invoices-app .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.invoices-app .list { display: grid; gap: 10px; }
+.invoices-app .card {
+  width: 100%;
+  text-align: left;
+  background: var(--inv-surface);
+  border: 1px solid var(--inv-line);
+  border-radius: 10px;
+  padding: 14px;
+  cursor: pointer;
+  display: grid;
+  gap: 4px;
+  min-height: 44px;
+}
+.invoices-app .card h3 { font-size: 1.05rem; overflow-wrap: anywhere; }
+.invoices-app .card .meta { color: var(--inv-muted); font-size: .9rem; overflow-wrap: anywhere; }
+.invoices-app .panel { display: grid; gap: 12px; }
+.invoices-app .reminder {
+  background: var(--inv-warn-soft);
+  color: var(--inv-warn);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-weight: 700;
+}
+.invoices-app .warn-box {
+  background: var(--inv-bad-soft);
+  color: var(--inv-bad);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.invoices-app .save-state {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 700;
+  color: var(--inv-muted);
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.invoices-app .save-state:empty { display: none; }
+.invoices-app .save-state.ok { color: var(--inv-ok); }
+.invoices-app .save-state.bad { color: var(--inv-bad); cursor: pointer; }
+.invoices-app .addr {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  background: var(--inv-sunk);
+  border-radius: 8px;
+}
+.invoices-app .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.invoices-app .checkline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.invoices-app .checkline input { width: 22px; height: 22px; accent-color: var(--inv-accent); }
+.invoices-app .logo-row { display: flex; align-items: center; gap: 12px; }
+.invoices-app .logo-row img { width: 48px; height: 48px; }
+.invoices-app .swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--inv-line);
+  display: inline-block;
+}
+.invoices-app .pill.on { background: var(--inv-ok-soft); color: var(--inv-ok); }
+.invoices-app .pill.off { background: var(--inv-sunk); color: var(--inv-muted); }
+#invDlg {
+  border: 0;
+  border-radius: 14px;
+  padding: 0;
+  width: min(480px, calc(100% - 24px));
+  background: #ffffff;
+  color: #142430;
+  color-scheme: light;
+}
+#invDlg::backdrop { background: rgba(10, 20, 28, .5); }
+#invDlg form { display: grid; gap: 14px; padding: 20px; }
+#invDlg .dlg-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+#invDlg .btn { min-height: 44px; }
+@media (max-width: 560px) {
+  .invoices-app .grid2 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 800px) {
+  .invoices-app .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .invoices-app .actions { grid-template-columns: 1fr 1fr; }
+}

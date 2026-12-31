@@ -272,6 +272,7 @@ a.btn { color: inherit; }
       <button role="tab" data-tab="clients" aria-selected="false" type="button">Clients</button>
       <button role="tab" data-tab="team" aria-selected="false" type="button">Team &amp; Time</button>
       <button role="tab" data-tab="money" aria-selected="false" type="button">Money</button>
+      <button role="tab" data-tab="invoices" id="invoicesTab" aria-selected="false" type="button" hidden>Invoices</button>
     </nav>
   </div>
 </header>
@@ -990,12 +991,57 @@ a.btn { color: inherit; }
     </div>`;
   }
 
+  let billingLoad = null;
+  function loadBilling() {
+    if (window.BillingApp) return Promise.resolve();
+    if (billingLoad) return billingLoad;
+    billingLoad = new Promise((resolve, reject) => {
+      const css = document.createElement("link");
+      css.rel = "stylesheet";
+      css.href = "css/billing.css";
+      css.onload = () => {
+        const srcs = ["js/billing/money.js", "js/billing/notes.js", "js/billing/defaults.js", "js/billing/app.js"];
+        const next = i => {
+          if (i >= srcs.length) { resolve(); return; }
+          const s = document.createElement("script");
+          s.src = srcs[i];
+          s.onload = () => next(i + 1);
+          s.onerror = () => reject(new Error("Could not load " + srcs[i]));
+          document.body.appendChild(s);
+        };
+        next(0);
+      };
+      css.onerror = () => reject(new Error("Could not load billing styles"));
+      document.head.appendChild(css);
+    }).catch(err => {
+      billingLoad = null;
+      throw err;
+    });
+    return billingLoad;
+  }
+  function showInvoices() {
+    if (S.role !== "owner") { S.tab = "overview"; render(); return; }
+    if (window.BillingApp) {
+      window.BillingApp.show({ db: S.db, me: S.me, isActive: () => S.tab === "invoices" });
+      return;
+    }
+    $("#main").innerHTML = `<div class="banner info">Loading invoices...</div>`;
+    loadBilling().then(() => {
+      if (S.tab !== "invoices") return;
+      window.BillingApp.show({ db: S.db, me: S.me, isActive: () => S.tab === "invoices" });
+    }).catch(() => {
+      if (S.tab === "invoices") $("#main").innerHTML = `<div class="empty">Could not load invoices. Reload and try again.</div>`;
+    });
+  }
+
   function render() {
     document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === S.tab)));
     $("#bizName").textContent = bizCfg().name;
     $(".rename").hidden = !S.canWrite || !S.db;
     if (!S.db) return;
     if (!Object.values(S.loaded).every(Boolean)) return;
+    if (S.tab === "invoices") { showInvoices(); return; }
+    if (window.BillingApp) window.BillingApp.hide();
     const act = document.activeElement, focusId = act && act.id && act.matches("input, textarea") ? act.id : null;
     const html = S.tab === "money" ? viewMoney() : S.tab === "book" ? viewBook() : S.tab === "schedule" ? viewSchedule() : S.tab === "clients" ? viewClients() : S.tab === "team" ? viewTeam() : viewOverview();
     $("#main").innerHTML = html;
@@ -1526,6 +1572,8 @@ a.btn { color: inherit; }
       }
       S.role = staff.data().role || "staff";
       if (S.role === "cleaner") { location.replace("team.html" + location.search); return; }
+      if (S.role === "owner") $("#invoicesTab").hidden = false;
+      else if (S.tab === "invoices") S.tab = "overview";
       S.db = db;
       $("#topBar").hidden = false;
       $("#main").innerHTML = `<div class="banner info">Loading your jobs, clients and timesheets…</div>`;

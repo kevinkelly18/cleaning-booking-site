@@ -1,0 +1,71 @@
+/*
+ * Default billing settings, services, and document shapes for later stages.
+ *
+ * Later documents (quotes, invoices) copy customer and service fields at
+ * creation time. Changing a service or customer later must never rewrite
+ * an existing quote or invoice.
+ *
+ * Numbering (Stage 2): counters/quotes and counters/invoices hold the next
+ * number. Q-1001 and INV-1001 are assigned in a Firestore transaction.
+ * Stage 1 does not create counter documents.
+ *
+ * Roles: members/{uid} with role "owner" now. A future "staff" role can be
+ * added on the same documents without changing Stage 1 owner checks.
+ */
+(function (root) {
+  const BRAND = {
+    accent: "#1d6b45",
+    accentFg: "#ffffff",
+    accentSoft: "#e5f2ea",
+    lemon: "#f3e2a8",
+    bg: "#f4efe6",
+    fg: "#1c2822",
+    logoPath: "favicon.svg",
+  };
+
+  const DEFAULT_SETTINGS = {
+    businessName: "Kristally Klean",
+    phone: "604-928-5845",
+    email: "kristallyklean@gmail.com",
+    locationLine: "Langley, BC",
+    logoPath: BRAND.logoPath,
+    brandColors: { ...BRAND },
+    paymentInstructions: "Please pay by e-transfer to kristallyklean@gmail.com, or by cash or cheque.",
+    defaultTerms: "Due on receipt",
+    quoteExpiryDays: 30,
+    taxEnabled: false,
+    taxName: "GST",
+    taxRateBps: 500,
+  };
+
+  // Hourly services. No default rate is stored. The rate is entered on each quote.
+  const DEFAULT_SERVICES = [
+    { id: "regular", name: "Regular / standard clean", unit: "per hour", taxable: false, active: true, sortOrder: 1 },
+    { id: "deep", name: "Deep clean", unit: "per hour", taxable: false, active: true, sortOrder: 2 },
+    { id: "move", name: "Move-in / move-out clean", unit: "per hour", taxable: false, active: true, sortOrder: 3 },
+    { id: "office", name: "Office / commercial clean", unit: "per hour", taxable: false, active: true, sortOrder: 4 },
+    { id: "windows", name: "Windows", unit: "per hour", taxable: false, active: true, sortOrder: 5 },
+  ];
+
+  const RATE_HINT = "$40 to $60 per hour";
+
+  function emptyAddress() {
+    return { label: "Home", line1: "", line2: "", city: "Langley" };
+  }
+
+  function emptyCustomer() {
+    return {
+      name: "",
+      phone: "",
+      email: "",
+      serviceAddresses: [emptyAddress()],
+      billingAddress: null,
+      notes: "",
+      archived: false,
+    };
+  }
+
+  const api = { BRAND, DEFAULT_SETTINGS, DEFAULT_SERVICES, RATE_HINT, emptyAddress, emptyCustomer };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.BillingDefaults = api;
+})(this);
