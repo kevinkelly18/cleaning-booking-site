@@ -41,6 +41,7 @@
   };
 
   // Hourly services. No default rate is stored. The rate is entered on each quote.
+  // These older billingServices docs stay in place so existing data is not wiped.
   const DEFAULT_SERVICES = [
     { id: "regular", name: "Regular / standard clean", unit: "per hour", taxable: false, active: true, sortOrder: 1 },
     { id: "deep", name: "Deep clean", unit: "per hour", taxable: false, active: true, sortOrder: 2 },
@@ -48,6 +49,58 @@
     { id: "office", name: "Office / commercial clean", unit: "per hour", taxable: false, active: true, sortOrder: 4 },
     { id: "windows", name: "Windows", unit: "per hour", taxable: false, active: true, sortOrder: 5 },
   ];
+
+  // Offered clean types. Checked means offered. Price stays hours times the hourly rate.
+  const DEFAULT_SERVICE_TYPES = [
+    "Regular clean",
+    "Standard clean",
+    "Deep clean",
+    "Move-out clean",
+    "Move-in clean",
+    "Office clean",
+    "Commercial clean",
+    "Post-construction clean",
+    "Vacation rental turnover",
+    "Spring clean",
+    "Windows",
+    "Inside fridge",
+    "Inside oven",
+    "Inside cabinets",
+    "Walls and baseboards",
+    "Blinds",
+  ];
+
+  function cleanServiceName(value) {
+    return String(value || "").trim().replace(/\s+/g, " ").slice(0, 60);
+  }
+
+  function defaultServiceCatalog() {
+    return DEFAULT_SERVICE_TYPES.map(name => ({ name, offered: true, custom: false }));
+  }
+
+  function mergeServiceCatalog(existing) {
+    const defaults = defaultServiceCatalog();
+    if (!Array.isArray(existing) || !existing.length) return defaults;
+    const seen = new Set();
+    const kept = [];
+    for (const item of existing) {
+      const raw = cleanServiceName(item && item.name);
+      if (!raw) continue;
+      const key = raw.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const preset = DEFAULT_SERVICE_TYPES.find(name => name.toLowerCase() === key);
+      kept.push({
+        name: preset || raw,
+        offered: item.offered !== false,
+        custom: preset ? false : true,
+      });
+    }
+    for (const item of defaults) {
+      if (!seen.has(item.name.toLowerCase())) kept.push(item);
+    }
+    return kept;
+  }
 
   const RATE_HINT = "$40 to $60 per hour";
 
@@ -67,7 +120,18 @@
     };
   }
 
-  const api = { BRAND, DEFAULT_SETTINGS, DEFAULT_SERVICES, RATE_HINT, emptyAddress, emptyCustomer };
+  const api = {
+    BRAND,
+    DEFAULT_SETTINGS,
+    DEFAULT_SERVICES,
+    DEFAULT_SERVICE_TYPES,
+    RATE_HINT,
+    emptyAddress,
+    emptyCustomer,
+    cleanServiceName,
+    defaultServiceCatalog,
+    mergeServiceCatalog,
+  };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BillingDefaults = api;
 })(this);

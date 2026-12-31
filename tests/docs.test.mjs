@@ -104,7 +104,7 @@ test("marking sent builds a snapshot and locks later service edits out of the do
   assert.equal(snap.paymentInstructions.includes("krista0509@hotmail.com"), true);
   assert.equal(snap.cleanType, "moveout");
   assert.equal(snap.cleanLevel, "deep");
-  assert.equal(D.cleanListLabel(doc), "Move-out, Deep");
+  assert.equal(D.cleanListLabel(doc), "Move-out clean, Deep clean");
 });
 
 test("missing clean choices fall back to home and standard, and bad values are not kept", () => {
@@ -294,7 +294,7 @@ test("one job line is priced once, including 2.33 hours at $47.50", () => {
   doc.cleanType = "home";
   doc.cleanLevel = "standard";
   D.syncJobLine(doc);
-  assert.equal(doc.lines[0].description, "Home cleaning, Standard clean");
+  assert.equal(doc.lines[0].description, "Regular clean, Standard clean");
   assert.equal(doc.lines[0].qty, 2.33);
   assert.equal(doc.lines[0].rateCents, 4750);
 });
@@ -320,5 +320,109 @@ test("accepted quote copies type, level, hours, and rate into one invoice line",
   assert.equal(inv.lines[0].qty, 2.33);
   assert.equal(inv.lines[0].rateCents, 4750);
   assert.equal(inv.lines[0].description, "Move-out clean, Deep clean");
+  assert.equal(inv.totalCents, 11068);
+});
+
+const Defaults = require("../js/billing/defaults.js");
+
+test("default offered services are the 16 clean types, all checked, in order", () => {
+  assert.deepEqual(Defaults.DEFAULT_SERVICE_TYPES, [
+    "Regular clean",
+    "Standard clean",
+    "Deep clean",
+    "Move-out clean",
+    "Move-in clean",
+    "Office clean",
+    "Commercial clean",
+    "Post-construction clean",
+    "Vacation rental turnover",
+    "Spring clean",
+    "Windows",
+    "Inside fridge",
+    "Inside oven",
+    "Inside cabinets",
+    "Walls and baseboards",
+    "Blinds",
+  ]);
+  const catalog = Defaults.defaultServiceCatalog();
+  assert.equal(catalog.length, 16);
+  assert.equal(catalog.every(item => item.offered === true && item.custom === false), true);
+  assert.deepEqual(catalog.map(item => item.name), Defaults.DEFAULT_SERVICE_TYPES);
+});
+
+test("seeding the catalog adds missing defaults and keeps custom or unchecked services", () => {
+  const seeded = Defaults.mergeServiceCatalog(null);
+  assert.equal(seeded.length, 16);
+  assert.equal(seeded.every(item => item.offered), true);
+
+  const existing = [
+    { name: "Deep clean", offered: false, custom: false },
+    { name: "Garage sweep", offered: true, custom: true },
+  ];
+  const merged = Defaults.mergeServiceCatalog(existing);
+  assert.equal(merged.find(item => item.name === "Deep clean").offered, false);
+  assert.equal(merged.find(item => item.name === "Garage sweep").custom, true);
+  assert.equal(merged.find(item => item.name === "Regular clean").offered, true);
+  assert.equal(merged.filter(item => item.name === "Deep clean").length, 1);
+  assert.equal(merged.length, 17);
+});
+
+test("chosen services join into one job description and one price", () => {
+  const doc = {
+    services: ["Deep clean", "Inside oven", "Windows"],
+    lines: [{ description: "old", qty: 2.33, rateCents: 4750, taxable: false }],
+  };
+  D.syncJobLine(doc);
+  assert.equal(doc.lines.length, 1);
+  assert.equal(doc.lines[0].description, "Deep clean, Inside oven, Windows");
+  assert.equal(D.jobDescription(doc), "Deep clean, Inside oven, Windows");
+  assert.equal(D.cleanListLabel(doc), "Deep clean, Inside oven, Windows");
+  const priced = D.priceLines(doc.lines, M);
+  assert.equal(priced[0].amountCents, 11068);
+  const totals = D.totalsFor(priced, { enabled: false, name: "GST", rateBps: 500 }, M);
+  assert.equal(totals.totalCents, 11068);
+});
+
+test("older cleanType and cleanLevel docs map to the new service names", () => {
+  assert.deepEqual(D.servicesFromDoc({ cleanType: "home", cleanLevel: "standard" }), ["Regular clean", "Standard clean"]);
+  assert.deepEqual(D.servicesFromDoc({ cleanType: "home", cleanLevel: "deep" }), ["Regular clean", "Deep clean"]);
+  assert.deepEqual(D.servicesFromDoc({ cleanType: "office", cleanLevel: "standard" }), ["Office clean", "Standard clean"]);
+  assert.deepEqual(D.servicesFromDoc({ cleanType: "moveout", cleanLevel: "deep" }), ["Move-out clean", "Deep clean"]);
+  assert.equal(D.jobDescription({ cleanType: "moveout", cleanLevel: "deep" }), "Move-out clean, Deep clean");
+  assert.equal(D.cleanListLabel({ cleanType: "home", cleanLevel: "standard" }), "Regular clean, Standard clean");
+  const locked = {
+    status: "sent",
+    cleanType: "home",
+    cleanLevel: "standard",
+    lines: [{ description: "Home cleaning, Standard clean", qty: 2, rateCents: 5000 }],
+  };
+  assert.equal(locked.lines[0].description, "Home cleaning, Standard clean");
+  assert.equal(D.servicesLabel(locked), "Regular clean, Standard clean");
+});
+
+test("search, export, snapshot, and public quote link show the chosen services", () => {
+  const doc = {
+    kind: "quote",
+    number: "Q-1008",
+    customerName: "Pat Example",
+    services: ["Move-out clean", "Inside fridge"],
+    lines: [{ qty: 2.33, rateCents: 4750, taxable: false }],
+    totalCents: 11068,
+    issueDate: "2026-12-02",
+    expiryDate: "2026-12-31",
+    notes: "",
+  };
+  assert.equal(D.matchesSearch(doc, "fridge"), true);
+  assert.equal(D.matchesSearch(doc, "blinds"), false);
+  const csv = D.invoicesCsv([{ ...doc, kind: "invoice", status: "draft", amountPaidCents: 0, balanceCents: 11068 }], "2026-12-01", "2026-12-31");
+  assert.match(csv, /Move-out clean, Inside fridge/);
+  const snap = D.buildSnapshot(doc, settings, M);
+  assert.deepEqual(snap.services, ["Move-out clean", "Inside fridge"]);
+  const link = D.publicQuoteLink({ ...doc, id: "q8", customerName: "Pat Example" }, () => false);
+  assert.deepEqual(link.services, ["Move-out clean", "Inside fridge"]);
+  assert.equal(link.totalCents, 11068);
+  const inv = D.invoiceFromQuote({ ...doc, id: "q8", status: "accepted", taxEnabled: false, taxName: "GST", taxRateBps: 500 }, settings, "2026-12-03", M);
+  assert.deepEqual(inv.services, ["Move-out clean", "Inside fridge"]);
+  assert.equal(inv.lines[0].description, "Move-out clean, Inside fridge");
   assert.equal(inv.totalCents, 11068);
 });

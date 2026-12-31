@@ -79,6 +79,36 @@ test("a fresh owner with only staff/{email} can complete ensureSetup", async () 
   assert.equal(settings.data().settingsVersion, 1);
   const services = await db.collection("billingServices").get();
   assert.equal(services.size, 5);
+  const catalog = settings.data().offeredServices || [];
+  assert.equal(catalog.length, 16);
+  assert.equal(catalog[0].name, "Regular clean");
+  assert.equal(catalog[15].name, "Blinds");
+  assert.equal(catalog.every(item => item.offered === true), true);
+});
+
+test("ensureSetup adds the offered service list without wiping existing services", async () => {
+  const me = await signInFreshOwner();
+  const db = firebase.firestore();
+  await db.doc("members/" + me.uid).set({ role: "owner", email: me.email });
+  await db.doc("billing/settings").set({
+    businessName: "Kristally Klean",
+    email: "krista0509@hotmail.com",
+    locationLine: "Langley, BC",
+    settingsVersion: 1,
+  });
+  await db.doc("billingServices/regular").set({ name: "Regular / standard clean", active: true });
+  await db.doc("billingServices/custom-old").set({ name: "Garage sweep", active: false });
+
+  await Setup.ensureSetup(db, me, Defaults);
+  const settings = await db.doc("billing/settings").get();
+  const catalog = settings.data().offeredServices || [];
+  assert.equal(catalog.length, 16);
+  assert.equal(catalog.every(item => item.offered === true), true);
+  const old = await db.doc("billingServices/custom-old").get();
+  assert.equal(old.exists, true);
+  assert.equal(old.data().name, "Garage sweep");
+  const regular = await db.doc("billingServices/regular").get();
+  assert.equal(regular.data().name, "Regular / standard clean");
 });
 
 test("ensureSetup migrates the old billing email and default payment text once", async () => {

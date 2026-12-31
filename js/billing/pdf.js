@@ -79,10 +79,10 @@
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(11);
     pdf.setTextColor(accent[0], accent[1], accent[2]);
-    pdf.text(Docs.cleanTypeLabel(snap.cleanType || doc.cleanType), pageW - 48, 86, { align: "right" });
-    pdf.text(Docs.cleanLevelLabel(snap.cleanLevel || doc.cleanLevel), pageW - 48, 100, { align: "right" });
+    const serviceLines = pdf.splitTextToSize(Docs.servicesLabel({ ...doc, ...snap }), 220);
+    pdf.text(serviceLines, pageW - 48, 86, { align: "right" });
 
-    y = 118;
+    y = 118 + Math.max(0, serviceLines.length - 2) * 12;
     pdf.setDrawColor(accent[0], accent[1], accent[2]);
     pdf.setLineWidth(1.5);
     pdf.line(48, y, pageW - 48, y);

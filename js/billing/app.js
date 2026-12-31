@@ -16,6 +16,7 @@
   const Store = window.BillingStore;
   const Links = window.BillingLinks;
   const Pdf = window.BillingPdf;
+  const Recurring = window.BillingRecurring;
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const $ = s => document.querySelector(s);
 
@@ -36,6 +37,11 @@
     quotes: [],
     invoices: [],
     links: [],
+    pickerOpen: "",
+    recurrings: [],
+    recurringId: null,
+    recurringNotice: null,
+    generating: false,
     syncing: false,
     save: "idle",
     draft: null,
@@ -127,11 +133,14 @@
     else S.customerId = null;
     if (view === "quote" || view === "invoice") S.docId = id || null;
     else S.docId = null;
+    if (view === "recurringEdit") S.recurringId = id || null;
+    else if (view !== "recurring") S.recurringId = null;
     S.draft = null;
     S.editor = null;
     S.save = "idle";
     S.q = "";
     S.statusFilter = "all";
+    S.pickerOpen = "";
     render();
     window.scrollTo(0, 0);
   }
@@ -144,11 +153,11 @@
   function listen() {
     const typing = () => {
       const el = document.activeElement;
-      return el && (el.matches("input, textarea, select") || el.closest("#custForm, #setForm, #taxSection, #docForm, [data-svc]"));
+      return el && (el.matches("input, textarea, select") || el.closest("#custForm, #setForm, #taxSection, #docForm, #svcForm, #recForm"));
     };
     S.db.doc("billing/settings").onSnapshot(snap => {
       S.settings = snap.exists ? { id: snap.id, ...snap.data() } : { ...D.DEFAULT_SETTINGS };
-      if (active() && (S.view === "settings" || S.view === "home") && !typing()) render();
+      if (active() && (S.view === "settings" || S.view === "home" || S.view === "services") && !typing()) render();
     });
     S.db.collection("billingCustomers").onSnapshot(snap => {
       S.customers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -191,6 +200,12 @@
       S.payments = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       if (!active() || typing()) return;
       if (S.view === "invoices" || S.view === "home" || S.view === "invoice" || S.view === "export") render();
+    });
+    S.db.collection("recurringCleans").onSnapshot(snap => {
+      S.recurrings = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => String(a.nextDate || "").localeCompare(String(b.nextDate || "")));
+      if (!active() || typing()) return;
+      if (S.view === "recurring" || S.view === "home" || S.view === "recurringEdit") render();
     });
     S.db.collection("quoteLinks").onSnapshot(snap => {
       S.links = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -270,6 +285,7 @@
       <button type="button" data-inv="home" aria-selected="${cur === "home"}">Home</button>
       <button type="button" data-inv="quotes" aria-selected="${cur === "quotes"}">Quotes</button>
       <button type="button" data-inv="invoices" aria-selected="${cur === "invoices"}">Invoices</button>
+      <button type="button" data-inv="recurring" aria-selected="${cur === "recurring" || cur === "recurringEdit"}">Recurring</button>
       <button type="button" data-inv="customers" aria-selected="${cur === "customers"}">Customers</button>
       <button type="button" data-inv="services" aria-selected="${cur === "services"}">Services</button>
       <button type="button" data-inv="settings" aria-selected="${cur === "settings"}">Settings</button>
@@ -282,10 +298,18 @@
     return map[status] || status;
   }
 
+  function recurringDraftCount() {
+    return S.invoices.filter(inv => inv.status === "draft" && inv.recurringCleanId).length;
+  }
+
   function homeView() {
     const today = Docs.todayYmd();
     const t = Docs.homeTotals(S.quotes, S.invoices, today, { overdueAfterDays: overdueDays(), payments: S.payments });
+    const ready = recurringDraftCount();
+    const notice = S.recurringNotice || {};
     return `
+      ${ready ? `<div class="panel"><p class="note"><strong>${esc(String(ready))} recurring draft${ready === 1 ? "" : "s"} ready to review.</strong> Open Invoices to check ${ready === 1 ? "it" : "them"} before sending.</p></div>` : ""}
+      ${notice.more ? `<div class="panel"><p class="note">More recurring drafts are waiting. Open this page again to make the next ones.</p></div>` : ""}
       <div class="stats">
         <div class="stat"><div class="v">${esc(Money.formatCad(t.outstandingCents))}</div><div class="l">Total owed</div></div>
         <div class="stat"><div class="v">${esc(String(t.overdueCount))}</div><div class="l">Overdue</div></div>
@@ -395,7 +419,8 @@
       addressIndex: 0,
       cleanType: "home",
       cleanLevel: "standard",
-      lines: [Docs.jobLine({ cleanType: "home", cleanLevel: "standard", lines: [] }, !!settings.taxEnabled)],
+      services: ["Regular clean"],
+      lines: [Docs.jobLine({ services: ["Regular clean"], cleanType: "home", cleanLevel: "standard", lines: [] }, !!settings.taxEnabled)],
       notes: "",
       issueDate: today,
       expiryDate: kind === "quote" ? Docs.addDays(today, settings.quoteExpiryDays || 30) : "",
@@ -444,7 +469,13 @@
     const customer = S.customers.find(c => c.id === doc.customerId);
     const today = Docs.todayYmd();
     const status = doc.kind === "invoice" ? Docs.displayInvoiceStatus(doc, today, overdueDays()) : Docs.displayQuoteStatus(doc, today);
-    if (!locked) Docs.syncJobLine(doc);
+    if (!locked) {
+      doc.services = Docs.servicesFromDoc(doc);
+      const choice = Docs.legacyChoiceFromServices(doc.services);
+      doc.cleanType = choice.cleanType;
+      doc.cleanLevel = choice.cleanLevel;
+      Docs.syncJobLine(doc);
+    }
     const priced = Docs.priceLines(doc.lines || [], Money);
     const totals = Docs.totalsFor(priced, { enabled: !!doc.taxEnabled, name: doc.taxName, rateBps: doc.taxRateBps }, Money);
     const legacy = Docs.isLegacyLines(doc.lines);
@@ -466,10 +497,10 @@
         <div class="line-total">${esc(Money.formatCad(amount))}</div>
       </div>`;
     }).join("") : (locked
-      ? `<div class="line"><strong>${esc(job.description || Docs.jobDescription(doc.cleanType, doc.cleanLevel))}</strong><div class="meta">${esc(String(job.qty ?? ""))} hours · ${esc(Money.formatCad(job.rateCents || 0))} · ${esc(Money.formatCad(jobAmount))}${job.taxable ? " · Taxable" : ""}</div></div>`
+      ? `<div class="line"><strong>${esc(job.description || Docs.jobDescription(doc))}</strong><div class="meta">${esc(String(job.qty ?? ""))} hours · ${esc(Money.formatCad(job.rateCents || 0))} · ${esc(Money.formatCad(jobAmount))}${job.taxable ? " · Taxable" : ""}</div></div>`
       : `<div class="line" id="jobSection" data-line="0">
           <h3>Job</h3>
-          <p class="note" id="jobDesc">${esc(Docs.jobDescription(doc.cleanType, doc.cleanLevel))}</p>
+          <p class="note" id="jobDesc">${esc(Docs.jobDescription(doc))}</p>
           <div class="grid2">
             <div class="field"><label for="jobHours">Hours</label><input id="jobHours" data-line-f="qty" inputmode="decimal" value="${esc(job.qty ?? "")}" placeholder="3.5"></div>
             <div class="field"><label for="jobRate">Hourly rate</label><input id="jobRate" data-line-f="rate" inputmode="decimal" value="${esc(rateValue)}" placeholder="${esc(D.RATE_HINT)}"></div>
@@ -478,17 +509,7 @@
           <div class="line-total" id="jobTotal">Total ${esc(Money.formatCad(jobAmount))}</div>
         </div>`);
     const dis = locked ? "disabled" : "";
-    const cleanType = Docs.normalizeCleanType(doc.cleanType);
-    const cleanLevel = Docs.normalizeCleanLevel(doc.cleanLevel);
-    const typeOptions = [
-      ["home", "Home cleaning"],
-      ["office", "Office cleaning"],
-      ["moveout", "Move-out clean"],
-    ].map(([value, label]) => `<option value="${value}" ${cleanType === value ? "selected" : ""}>${label}</option>`).join("");
-    const levelOptions = [
-      ["standard", "Standard clean"],
-      ["deep", "Deep clean"],
-    ].map(([value, label]) => `<option value="${value}" ${cleanLevel === value ? "selected" : ""}>${label}</option>`).join("");
+    const chosen = Docs.servicesFromDoc(doc);
     return `
       <div class="section-head">
         <h2>${esc(doc.number || "Draft")} · ${doc.kind === "invoice" ? "Invoice" : "Quote"}</h2>
@@ -498,8 +519,9 @@
       <div class="panel" id="docForm">
         <div class="field"><label>Customer</label><select id="docCustomer" ${dis}>${customerOptions(doc.customerId)}</select></div>
         <div class="field"><label>Service address</label><select id="docAddress" ${dis}>${addressOptions(customer, doc.addressIndex || 0)}</select></div>
-        <div class="field"><label for="docCleanType">Type of clean</label><select id="docCleanType" ${dis}>${typeOptions}</select></div>
-        <div class="field"><label for="docCleanLevel">Clean level</label><select id="docCleanLevel" ${dis}>${levelOptions}</select></div>
+        ${locked
+          ? `<div class="field"><label>Services</label><p class="clean-label">${esc(Docs.servicesLabel(doc))}</p></div>`
+          : servicePicker("doc", editorServiceNames(chosen), chosen, "Services")}
         ${legacy ? `<div class="section-head"><h3>Lines</h3></div>` : ""}
         <div class="list">${lines}</div>
         <div class="grid2">
@@ -684,28 +706,151 @@
       </div>`;
   }
 
+  function serviceCatalog() {
+    return D.mergeServiceCatalog(S.settings && S.settings.offeredServices);
+  }
+
+  function offeredServiceNames() {
+    return serviceCatalog().filter(item => item.offered).map(item => item.name);
+  }
+
+  function editorServiceNames(chosen) {
+    const names = offeredServiceNames();
+    for (const name of chosen || []) {
+      if (!names.includes(name)) names.push(name);
+    }
+    return names;
+  }
+
+  function servicePicker(id, names, selected, label) {
+    const open = S.pickerOpen === id;
+    const picked = selected || [];
+    const summary = picked.length ? picked.join(", ") : "Choose services";
+    const allOn = names.length > 0 && names.every(name => picked.includes(name));
+    return `<div class="field svc-picker" id="svcForm" data-picker="${esc(id)}">
+      <label>${esc(label || "Services")}</label>
+      <button class="svc-toggle" type="button" data-picker-toggle="${esc(id)}" aria-expanded="${open ? "true" : "false"}">${esc(summary)}</button>
+      ${open ? `<div class="svc-menu">
+        <label class="checkline"><input type="checkbox" data-select-all="${esc(id)}" ${allOn ? "checked" : ""}> Select all</label>
+        ${names.map(name => `<label class="checkline"><input type="checkbox" data-svc-pick="${esc(id)}" value="${esc(name)}" ${picked.includes(name) ? "checked" : ""}> ${esc(name)}</label>`).join("")}
+      </div>` : ""}
+    </div>`;
+  }
+
   function servicesView() {
-    const rows = S.services.length ? S.services.map(s => `
-      <div class="panel" data-svc="${esc(s.id)}">
-        <div class="section-head">
-          <h3>${esc(s.name)}</h3>
-          <span class="pill ${s.active === false ? "off" : "on"}">${s.active === false ? "Archived" : "Active"}</span>
-        </div>
-        <div class="field"><label>Name</label><input data-sf="name" value="${esc(s.name || "")}"></div>
-        <p class="note">Charged per hour. Rate is entered on each quote. Typical range: ${esc(D.RATE_HINT)}.</p>
-        <label class="checkline"><input data-sf="taxable" type="checkbox" ${s.taxable ? "checked" : ""}> Taxable</label>
-        <div class="row-actions">
-          <button class="btn" type="button" data-archive-svc="${esc(s.id)}">${s.active === false ? "Restore service" : "Archive service"}</button>
-        </div>
-        <button class="save-state" type="button" data-svc-save="${esc(s.id)}"></button>
-      </div>`).join("") : `<div class="empty">No services yet. The usual cleans will appear here after setup.</div>`;
+    const catalog = serviceCatalog();
+    const offered = catalog.filter(item => item.offered).map(item => item.name);
+    const custom = catalog.filter(item => item.custom);
     return `
       <div class="section-head">
         <h2>Services</h2>
-        <button class="btn primary" type="button" data-add-svc>Add service</button>
+        <button class="save-state" id="saveState" type="button"></button>
       </div>
-      <p class="note">All services are hourly. Changing a service later does not change quotes or invoices that already exist.</p>
+      <p class="note">Checked services are offered. A quote or invoice still has one price: hours times the hourly rate.</p>
+      <div class="panel">
+        ${servicePicker("catalog", catalog.map(item => item.name), offered, "Offered services")}
+        <div class="custom-row">
+          <div class="field"><label for="customServiceName">Add a custom type</label><input id="customServiceName" maxlength="60" placeholder="For example, Garage sweep"></div>
+          <button class="btn primary" type="button" data-add-custom>Add</button>
+        </div>
+        ${custom.length ? `<div class="list">${custom.map(item => `<div class="row-actions"><span>${esc(item.name)}</span><button class="btn danger" type="button" data-remove-custom="${esc(item.name)}">Remove</button></div>`).join("")}</div>` : `<p class="note">Custom types can be removed. The usual types can be unchecked.</p>`}
+      </div>`;
+  }
+
+  function blankRecurring() {
+    const today = Docs.todayYmd();
+    return {
+      id: null,
+      customerId: "",
+      customerName: "",
+      customerEmail: "",
+      customerPhone: "",
+      serviceAddress: null,
+      services: ["Regular clean"],
+      hours: "",
+      rateCents: null,
+      frequency: "weekly",
+      startDate: today,
+      endDate: "",
+      paused: false,
+      notes: "",
+      nextDate: today,
+    };
+  }
+
+  function currentRecurring() {
+    if (S.draft && S.view === "recurringEdit") return S.draft;
+    if (S.recurringId === "new") {
+      S.draft = blankRecurring();
+      return S.draft;
+    }
+    const found = S.recurrings.find(item => item.id === S.recurringId);
+    if (found) {
+      S.draft = JSON.parse(JSON.stringify(found));
+      S.draft.services = Docs.servicesFromDoc(S.draft);
+      return S.draft;
+    }
+    return null;
+  }
+
+  function recurringListView() {
+    const rows = S.recurrings.length ? S.recurrings.map(item => `
+      <div class="panel">
+        <button class="card" type="button" data-open-recurring="${esc(item.id)}">
+          <h3>${esc(item.customerName || "No customer yet")}</h3>
+          <div class="meta">${esc(Docs.servicesLabel(item))} · ${esc(Recurring.frequencyLabel(item.frequency))}</div>
+          <div class="meta">${item.paused ? "Paused" : "Next date " + esc(item.nextDate || item.startDate || "")}</div>
+        </button>
+        <div class="row-actions">
+          <button class="btn" type="button" data-open-recurring="${esc(item.id)}">Edit</button>
+          <button class="btn" type="button" data-pause-recurring="${esc(item.id)}">${item.paused ? "Resume" : "Pause"}</button>
+          <button class="btn danger" type="button" data-del-recurring="${esc(item.id)}">Delete</button>
+        </div>
+      </div>`).join("") : `<div class="empty">No recurring cleans yet. Set one up for a regular customer.</div>`;
+    return `
+      <div class="section-head">
+        <h2>Recurring cleans</h2>
+        <button class="btn primary" type="button" data-new-recurring>New recurring clean</button>
+      </div>
+      <p class="note">When you open Invoices, due cleans make draft invoices. Nothing is sent until you review it.</p>
       <div class="list">${rows}</div>`;
+  }
+
+  function recurringFormView() {
+    const item = currentRecurring();
+    if (!item) return `<div class="empty">That recurring clean is not in the list. <button class="link" type="button" data-inv="recurring">Back</button></div>`;
+    const chosen = Docs.servicesFromDoc(item);
+    const rateValue = item.rateCents == null || item.rateCents === "" ? "" : (Number(item.rateCents) / 100).toFixed(2);
+    const freq = Recurring.FREQUENCIES.map(value => `<option value="${value}" ${item.frequency === value ? "selected" : ""}>${Recurring.frequencyLabel(value)}</option>`).join("");
+    return `
+      <div class="section-head">
+        <h2>${item.id ? "Edit recurring clean" : "New recurring clean"}</h2>
+        <button class="save-state" id="saveState" type="button"></button>
+      </div>
+      <div class="panel" id="recForm">
+        <div class="field"><label>Customer</label><select id="recCustomer">${customerOptions(item.customerId)}</select></div>
+        ${servicePicker("rec", editorServiceNames(chosen), chosen, "Services")}
+        <div class="grid2">
+          <div class="field"><label for="recHours">Hours</label><input id="recHours" inputmode="decimal" value="${esc(item.hours ?? "")}" placeholder="3.5"></div>
+          <div class="field"><label for="recRate">Hourly rate</label><input id="recRate" inputmode="decimal" value="${esc(rateValue)}" placeholder="${esc(D.RATE_HINT)}"></div>
+        </div>
+        <p class="note">One price: hours times the hourly rate.</p>
+        <div class="field"><label for="recFrequency">How often</label><select id="recFrequency">${freq}</select></div>
+        <div class="grid2">
+          <div class="field"><label for="recStart">Start date</label><input id="recStart" type="date" value="${esc(item.startDate || "")}"></div>
+          <div class="field"><label for="recEnd">End date, if any</label><input id="recEnd" type="date" value="${esc(item.endDate || "")}"></div>
+        </div>
+        <div class="field">
+          <label>Notes</label>
+          <p class="reminder">Never save door codes, alarm codes or where keys are kept.</p>
+          <textarea id="recNotes">${esc(item.notes || "")}</textarea>
+        </div>
+        <div class="row-actions">
+          <button class="btn" type="button" data-inv="recurring">Back</button>
+          ${item.id ? `<button class="btn" type="button" data-pause-recurring="${esc(item.id)}">${item.paused ? "Resume" : "Pause"}</button>` : ""}
+          ${item.id ? `<button class="btn danger" type="button" data-del-recurring="${esc(item.id)}">Delete</button>` : ""}
+        </div>
+      </div>`;
   }
 
   function settingsView() {
@@ -762,6 +907,8 @@
     else if (S.view === "quote" || S.view === "invoice") body = editorView();
     else if (S.view === "customers") body = customersView();
     else if (S.view === "customer") body = customerFormView();
+    else if (S.view === "recurring") body = recurringListView();
+    else if (S.view === "recurringEdit") body = recurringFormView();
     else if (S.view === "services") body = servicesView();
     else if (S.view === "settings") body = settingsView();
     else if (S.view === "export") body = exportView();
@@ -898,6 +1045,22 @@
     await S.db.doc("billingServices/" + id).set({ ...patch, unit: "per hour", ...stamp(false) }, { merge: true });
   }
 
+  async function saveCatalog(catalog) {
+    const offeredServices = D.mergeServiceCatalog(catalog);
+    await S.db.doc("billing/settings").set({ offeredServices, ...stamp(false) }, { merge: true });
+    S.settings = { ...(S.settings || {}), offeredServices };
+  }
+
+  function applyDocServices(names) {
+    if (!S.editor || S.editor.status !== "draft") return;
+    const next = Docs.normalizeServices(names);
+    S.editor.services = next.length ? next : (S.editor.services && S.editor.services.length ? S.editor.services : ["Regular clean"]);
+    const choice = Docs.legacyChoiceFromServices(S.editor.services);
+    S.editor.cleanType = choice.cleanType;
+    S.editor.cleanLevel = choice.cleanLevel;
+    Docs.syncJobLine(S.editor);
+  }
+
   function readEditorFromDom() {
     const doc = S.editor;
     if (!doc || doc.status !== "draft") return;
@@ -912,10 +1075,10 @@
       doc.addressIndex = idx;
       doc.serviceAddress = (customer.serviceAddresses && customer.serviceAddresses[idx]) || null;
     }
-    if ($("#docCleanType")) doc.cleanType = $("#docCleanType").value;
-    if ($("#docCleanLevel")) doc.cleanLevel = $("#docCleanLevel").value;
-    doc.cleanType = Docs.normalizeCleanType(doc.cleanType);
-    doc.cleanLevel = Docs.normalizeCleanLevel(doc.cleanLevel);
+    if (!Array.isArray(doc.services) || !doc.services.length) doc.services = Docs.servicesFromDoc(doc);
+    const choice = Docs.legacyChoiceFromServices(doc.services);
+    doc.cleanType = choice.cleanType;
+    doc.cleanLevel = choice.cleanLevel;
     if ($("#docIssue")) doc.issueDate = $("#docIssue").value;
     if ($("#docExpiry")) doc.expiryDate = $("#docExpiry").value;
     if ($("#docDue")) doc.dueDate = $("#docDue").value;
@@ -968,6 +1131,7 @@
       addressIndex: doc.addressIndex || 0,
       cleanType: Docs.normalizeCleanType(doc.cleanType),
       cleanLevel: Docs.normalizeCleanLevel(doc.cleanLevel),
+      services: Docs.servicesFromDoc(doc),
       lines: priced,
       notes: doc.notes || "",
       issueDate: doc.issueDate || "",
@@ -1023,6 +1187,99 @@
     queueSave(() => saveEditor());
   }
 
+  function readRecurringFromDom() {
+    const item = S.draft;
+    if (!item || S.view !== "recurringEdit") return;
+    const customerId = $("#recCustomer") ? $("#recCustomer").value : item.customerId;
+    const customer = S.customers.find(c => c.id === customerId);
+    item.customerId = customerId || "";
+    if (customer) {
+      item.customerName = customer.name || "";
+      item.customerEmail = customer.email || "";
+      item.customerPhone = customer.phone || "";
+      item.serviceAddress = (customer.serviceAddresses && customer.serviceAddresses[0]) || null;
+    }
+    if (!Array.isArray(item.services) || !item.services.length) item.services = ["Regular clean"];
+    if ($("#recHours")) item.hours = $("#recHours").value;
+    if ($("#recRate")) item.rateCents = $("#recRate").value.trim() ? Money.parseCad($("#recRate").value) : null;
+    if ($("#recFrequency")) item.frequency = $("#recFrequency").value;
+    if ($("#recStart")) item.startDate = $("#recStart").value;
+    if ($("#recEnd")) item.endDate = $("#recEnd").value || "";
+    if ($("#recNotes")) item.notes = $("#recNotes").value;
+  }
+
+  function recurringPayload(item) {
+    const hours = Number(item.hours);
+    return {
+      customerId: item.customerId || "",
+      customerName: item.customerName || "",
+      customerEmail: item.customerEmail || "",
+      customerPhone: item.customerPhone || "",
+      serviceAddress: item.serviceAddress || null,
+      services: Docs.normalizeServices(item.services),
+      hours,
+      rateCents: item.rateCents,
+      frequency: Recurring.FREQUENCIES.includes(item.frequency) ? item.frequency : "weekly",
+      startDate: item.startDate || Docs.todayYmd(),
+      endDate: item.endDate || "",
+      paused: !!item.paused,
+      notes: String(item.notes || "").slice(0, 500),
+      nextDate: item.nextDate || item.startDate || Docs.todayYmd(),
+    };
+  }
+
+  async function saveRecurring() {
+    readRecurringFromDom();
+    const item = S.draft;
+    if (!item || S.view !== "recurringEdit") return;
+    const hours = Number(item.hours);
+    if (!item.customerId || !Docs.normalizeServices(item.services).length) return;
+    if (!Number.isFinite(hours) || hours <= 0 || !Number.isInteger(item.rateCents)) return;
+    if (Notes.notesLookLikeAccessSecret(item.notes) && !S.codeOk) {
+      const ok = await confirmBox(
+        "These notes may contain a code",
+        "Never save door codes, alarm codes or where keys are kept. Save these notes anyway?",
+        "Save anyway"
+      );
+      if (!ok) { setSave("idle"); return; }
+      S.codeOk = true;
+    }
+    const payload = recurringPayload(item);
+    if (!item.id) {
+      payload.nextDate = payload.startDate;
+      const ref = S.db.collection("recurringCleans").doc();
+      await ref.set({ ...payload, ...stamp(true) });
+      item.id = ref.id;
+      S.recurringId = ref.id;
+    } else {
+      await S.db.doc("recurringCleans/" + item.id).set({ ...payload, ...stamp(false) }, { merge: true });
+    }
+  }
+
+  function queueRecurringSave() {
+    if (S.view !== "recurringEdit") return;
+    queueSave(() => saveRecurring());
+  }
+
+  let generationJob = null;
+  async function runRecurringGeneration() {
+    if (!S.db || !S.me) return;
+    if (generationJob) return generationJob;
+    generationJob = (async () => {
+      S.generating = true;
+      try {
+        const settings = { ...D.DEFAULT_SETTINGS, ...(S.settings || {}) };
+        S.recurringNotice = await Store.generateRecurringDrafts(S.db, S.me, Docs.todayYmd(), settings);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        S.generating = false;
+        generationJob = null;
+      }
+    })();
+    return generationJob;
+  }
+
   function reasonBox(title, body, okLabel) {
     return new Promise(resolve => {
       let dlg = $("#invDlg");
@@ -1051,24 +1308,60 @@
       if (sub) { go(sub.dataset.inv); return; }
       if (ev.target.closest("[data-new-quote]")) { go("quote", "new"); return; }
       if (ev.target.closest("[data-new-invoice]")) { go("invoice", "new"); return; }
-      const openDoc = ev.target.closest("[data-open-doc]");
-      if (openDoc) { go(openDoc.dataset.openDoc, openDoc.dataset.id); return; }
-      const cleanTypeBtn = ev.target.closest("[data-clean-type]");
-      if (cleanTypeBtn && S.editor && S.editor.status === "draft") {
-        readEditorFromDom();
-        S.editor.cleanType = Docs.normalizeCleanType(cleanTypeBtn.dataset.cleanType);
-        Docs.syncJobLine(S.editor);
+      if (ev.target.closest("[data-new-recurring]")) { go("recurringEdit", "new"); return; }
+      const openRecurring = ev.target.closest("[data-open-recurring]");
+      if (openRecurring) { go("recurringEdit", openRecurring.dataset.openRecurring); return; }
+      const pauseRecurring = ev.target.closest("[data-pause-recurring]");
+      if (pauseRecurring) {
+        const item = S.recurrings.find(row => row.id === pauseRecurring.dataset.pauseRecurring);
+        if (!item) return;
+        const pausing = !item.paused;
+        const ok = await confirmBox(pausing ? "Pause this recurring clean?" : "Resume this recurring clean?", pausing ? "No new drafts will be made until you resume it." : "Due dates will make draft invoices again the next time you open Invoices.", pausing ? "Pause" : "Resume");
+        if (!ok) return;
+        await S.db.doc("recurringCleans/" + item.id).set({ paused: pausing, ...stamp(false) }, { merge: true });
+        if (S.draft && S.draft.id === item.id) S.draft.paused = pausing;
         render();
-        queueEditorSave();
         return;
       }
-      const cleanLevelBtn = ev.target.closest("[data-clean-level]");
-      if (cleanLevelBtn && S.editor && S.editor.status === "draft") {
-        readEditorFromDom();
-        S.editor.cleanLevel = Docs.normalizeCleanLevel(cleanLevelBtn.dataset.cleanLevel);
-        Docs.syncJobLine(S.editor);
+      const delRecurring = ev.target.closest("[data-del-recurring]");
+      if (delRecurring) {
+        const ok = await confirmBox("Delete this recurring clean?", "Future drafts will stop. Invoices already made stay in the list.", "Delete");
+        if (!ok) return;
+        await S.db.doc("recurringCleans/" + delRecurring.dataset.delRecurring).delete();
+        go("recurring");
+        return;
+      }
+      const openDoc = ev.target.closest("[data-open-doc]");
+      if (openDoc) { go(openDoc.dataset.openDoc, openDoc.dataset.id); return; }
+      const pickerToggle = ev.target.closest("[data-picker-toggle]");
+      if (pickerToggle) {
+        const id = pickerToggle.dataset.pickerToggle;
+        S.pickerOpen = S.pickerOpen === id ? "" : id;
         render();
-        queueEditorSave();
+        return;
+      }
+      if (ev.target.closest("[data-add-custom]")) {
+        const input = $("#customServiceName");
+        const name = D.cleanServiceName(input && input.value);
+        if (!name) { toast("Enter a service name."); return; }
+        const catalog = serviceCatalog();
+        if (catalog.some(item => item.name.toLowerCase() === name.toLowerCase())) {
+          toast("That service is already in the list.");
+          return;
+        }
+        catalog.push({ name, offered: true, custom: true });
+        queueSave(() => saveCatalog(catalog));
+        render();
+        return;
+      }
+      const removeCustom = ev.target.closest("[data-remove-custom]");
+      if (removeCustom) {
+        const name = removeCustom.dataset.removeCustom;
+        const ok = await confirmBox("Remove this custom type?", "It will leave the offered list. Existing quotes and invoices stay the same.", "Remove");
+        if (!ok) return;
+        const catalog = serviceCatalog().filter(item => !(item.custom && item.name === name));
+        queueSave(() => saveCatalog(catalog));
+        render();
         return;
       }
       if (ev.target.closest("[data-mark-sent]")) {
@@ -1076,6 +1369,10 @@
         const doc = S.editor;
         if (!doc || !doc.customerId) { toast("Choose a customer before marking this sent."); return; }
         const job = doc.lines && doc.lines[0];
+        if (!Docs.servicesFromDoc(doc).length) {
+          toast("Choose at least one service before marking this sent.");
+          return;
+        }
         if (!Docs.isLegacyLines(doc.lines) && (!job || job.qty === "" || job.qty == null || job.rateCents == null)) {
           toast("Enter the hours and hourly rate before marking this sent.");
           return;
@@ -1301,25 +1598,6 @@
         render();
         return;
       }
-      if (ev.target.closest("[data-add-svc]")) {
-        const ref = S.db.collection("billingServices").doc();
-        await ref.set({ name: "New service", unit: "per hour", taxable: false, active: true, sortOrder: 50, ...stamp(true) });
-        toast("Service added. Edit the name below.");
-        return;
-      }
-      const arch = ev.target.closest("[data-archive-svc]");
-      if (arch) {
-        const svc = S.services.find(s => s.id === arch.dataset.archiveSvc);
-        if (!svc) return;
-        const restore = svc.active === false;
-        const ok = await confirmBox(
-          restore ? "Restore this service?" : "Archive this service?",
-          restore ? "It will be available on new quotes again." : "It will be hidden from new quotes. Existing documents stay the same.",
-          restore ? "Restore" : "Archive"
-        );
-        if (!ok) return;
-        queueSave(() => saveService(svc.id, { active: restore }));
-      }
     });
 
     document.addEventListener("input", ev => {
@@ -1348,9 +1626,9 @@
         refreshLiveTotal();
         queueEditorSave();
       }
-      if (S.view === "services" && ev.target.dataset.sf === "name") {
-        const id = ev.target.closest("[data-svc]")?.dataset.svc;
-        if (id) queueSave(() => saveService(id, { name: ev.target.value }));
+      if (S.view === "recurringEdit" && ev.target.closest("#recForm")) {
+        readRecurringFromDom();
+        queueRecurringSave();
       }
     });
 
@@ -1364,18 +1642,61 @@
         queueCustomerSave();
       }
       if (S.view === "settings" && ev.target.dataset.set) queueSave(() => saveSettings());
-      if (S.view === "services" && ev.target.dataset.sf === "taxable") {
-        const id = ev.target.closest("[data-svc]")?.dataset.svc;
-        if (id) queueSave(() => saveService(id, { taxable: ev.target.checked }));
-      }
-      if ((S.view === "quote" || S.view === "invoice") && ev.target.closest("#docForm")) {
-        if (ev.target.id === "docCleanType" || ev.target.id === "docCleanLevel") {
+      if (ev.target.dataset.selectAll || ev.target.dataset.svcPick) {
+        const pickerId = ev.target.dataset.selectAll || ev.target.dataset.svcPick;
+        if (pickerId === "catalog") {
+          const catalog = serviceCatalog();
+          if (ev.target.dataset.selectAll) {
+            catalog.forEach(item => { item.offered = ev.target.checked; });
+          } else {
+            const item = catalog.find(row => row.name === ev.target.value);
+            if (item) item.offered = ev.target.checked;
+          }
+          queueSave(() => saveCatalog(catalog));
+          render();
+          return;
+        }
+        if (pickerId === "rec" && S.draft && S.view === "recurringEdit") {
+          readRecurringFromDom();
+          const names = editorServiceNames(Docs.servicesFromDoc(S.draft));
+          let next = Docs.servicesFromDoc(S.draft);
+          if (ev.target.dataset.selectAll) next = ev.target.checked ? names.slice() : [];
+          else if (ev.target.checked) next = Docs.normalizeServices(next.concat([ev.target.value]));
+          else next = next.filter(name => name !== ev.target.value);
+          if (!next.length) {
+            toast("Choose at least one service.");
+            render();
+            return;
+          }
+          S.draft.services = next;
+          render();
+          queueRecurringSave();
+          return;
+        }
+        if (pickerId === "doc" && S.editor && S.editor.status === "draft") {
           readEditorFromDom();
-          Docs.syncJobLine(S.editor);
+          const names = editorServiceNames(Docs.servicesFromDoc(S.editor));
+          let next = Docs.servicesFromDoc(S.editor);
+          if (ev.target.dataset.selectAll) next = ev.target.checked ? names.slice() : [];
+          else if (ev.target.checked) next = Docs.normalizeServices(next.concat([ev.target.value]));
+          else next = next.filter(name => name !== ev.target.value);
+          if (!next.length) {
+            toast("Choose at least one service.");
+            render();
+            return;
+          }
+          applyDocServices(next);
           render();
           queueEditorSave();
           return;
         }
+      }
+      if (S.view === "recurringEdit" && ev.target.closest("#recForm")) {
+        readRecurringFromDom();
+        if (ev.target.id === "recCustomer" || ev.target.id === "recFrequency" || ev.target.id === "recStart") render();
+        queueRecurringSave();
+      }
+      if ((S.view === "quote" || S.view === "invoice") && ev.target.closest("#docForm")) {
         if (ev.target.id === "docCustomer") {
           readEditorFromDom();
           const customer = S.customers.find(c => c.id === S.editor.customerId);
@@ -1391,7 +1712,15 @@
     });
   }
 
+  let starting = null;
   async function start(opts) {
+    if (starting) return starting;
+    starting = startOnce(opts);
+    try { await starting; }
+    finally { starting = null; }
+  }
+
+  async function startOnce(opts) {
     S.db = opts.db;
     S.me = opts.me;
     S.isActive = opts.isActive || (() => true);
@@ -1406,6 +1735,7 @@
     bind();
     listen();
     S.started = true;
+    await runRecurringGeneration();
     render();
   }
 
@@ -1416,6 +1746,7 @@
       await start(opts);
       return;
     }
+    await runRecurringGeneration();
     const typing = document.activeElement && document.activeElement.matches("input, textarea, select");
     if (!typing) render();
   }

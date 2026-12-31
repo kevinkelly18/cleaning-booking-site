@@ -41,10 +41,20 @@
     const settingsRef = db.doc("billing/settings");
     const settingsSnap = await settingsRef.get();
     if (!settingsSnap.exists) {
-      await settingsRef.set({ ...defaults.DEFAULT_SETTINGS, settingsVersion: SETTINGS_VERSION, ...stamp(me.uid, true) });
+      await settingsRef.set({
+        ...defaults.DEFAULT_SETTINGS,
+        settingsVersion: SETTINGS_VERSION,
+        offeredServices: defaults.defaultServiceCatalog(),
+        ...stamp(me.uid, true),
+      });
     } else {
-      const patch = settingsMigration(settingsSnap.data(), defaults);
-      if (patch) await settingsRef.set({ ...patch, ...stamp(me.uid, false) }, { merge: true });
+      const data = settingsSnap.data() || {};
+      const patch = settingsMigration(data, defaults) || {};
+      const merged = defaults.mergeServiceCatalog(data.offeredServices);
+      const before = JSON.stringify(data.offeredServices || null);
+      const after = JSON.stringify(merged);
+      if (before !== after) patch.offeredServices = merged;
+      if (Object.keys(patch).length) await settingsRef.set({ ...patch, ...stamp(me.uid, false) }, { merge: true });
     }
     const svcSnap = await db.collection("billingServices").limit(1).get();
     if (svcSnap.empty) {

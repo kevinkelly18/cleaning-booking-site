@@ -61,8 +61,7 @@
         <p>${greeting}</p>
         <h2>Quote ${esc(link.number || "")}</h2>
         <p class="note">Date ${esc(link.issueDate || "")}</p>
-        <p>${esc(Docs.cleanTypeLabel(link.cleanType))}</p>
-        <p>${esc(Docs.cleanLevelLabel(link.cleanLevel))}</p>
+        <p>${esc(Docs.servicesLabel(link))}</p>
         <p>${esc(String(link.hours ?? ""))} hours at ${esc(Money.formatCad(link.rateCents || 0))} per hour</p>
         <p class="total">Total ${esc(Money.formatCad(link.totalCents || 0))}</p>
         ${link.notes ? `<p>${esc(link.notes)}</p>` : ""}

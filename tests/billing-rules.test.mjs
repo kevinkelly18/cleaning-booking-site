@@ -174,6 +174,32 @@ test("owner can create a draft quote with integer cents", async () => {
     status: "draft", number: "INV-1004", totalCents: 100, subtotalCents: 100, taxCents: 0, taxableSubtotalCents: 0,
     amountPaidCents: 0, cleanType: "moveout", cleanLevel: "deep",
   }));
+  await assertSucceeds(setDoc(doc(owner, "quotes/q-services"), {
+    status: "draft", number: "Q-1006", totalCents: 11068, subtotalCents: 11068, taxCents: 0, taxableSubtotalCents: 0,
+    services: ["Deep clean", "Inside oven", "Windows"],
+  }));
+  await assertSucceeds(setDoc(doc(owner, "quotes/q-all-defaults"), {
+    status: "draft", number: "Q-1007", totalCents: 100, subtotalCents: 100, taxCents: 0, taxableSubtotalCents: 0,
+    services: [
+      "Regular clean", "Standard clean", "Deep clean", "Move-out clean", "Move-in clean",
+      "Office clean", "Commercial clean", "Post-construction clean", "Vacation rental turnover",
+      "Spring clean", "Windows", "Inside fridge", "Inside oven", "Inside cabinets",
+      "Walls and baseboards", "Blinds",
+    ],
+  }));
+  await assertFails(setDoc(doc(owner, "quotes/q-empty-services"), {
+    status: "draft", number: "Q-1008", totalCents: 100, subtotalCents: 100, taxCents: 0, taxableSubtotalCents: 0,
+    services: [],
+  }));
+  await assertFails(setDoc(doc(owner, "quotes/q-long-service"), {
+    status: "draft", number: "Q-1009", totalCents: 100, subtotalCents: 100, taxCents: 0, taxableSubtotalCents: 0,
+    services: ["x".repeat(61)],
+  }));
+  await assertFails(setDoc(doc(owner, "invoices/i-too-many-services"), {
+    status: "draft", number: "INV-1005", totalCents: 100, subtotalCents: 100, taxCents: 0, taxableSubtotalCents: 0,
+    amountPaidCents: 0,
+    services: Array.from({ length: 25 }, (_, i) => "Service " + i),
+  }));
 });
 
 test("a sent quote cannot have its lines edited, but can be accepted", async () => {
@@ -241,6 +267,14 @@ test("only the owner can create or revoke a quote link", async () => {
   await assertFails(setDoc(doc(anon(), "quoteLinks/" + token), payload));
   await assertFails(setDoc(doc(owner, "quoteLinks/" + token), { ...payload, customerEmail: "pat.example@example.com" }));
   await assertSucceeds(setDoc(doc(owner, "quoteLinks/" + token), payload));
+  await assertSucceeds(setDoc(doc(owner, "quoteLinks/" + "d".repeat(64)), {
+    ...payload,
+    services: ["Move-out clean", "Inside fridge"],
+  }));
+  await assertFails(setDoc(doc(owner, "quoteLinks/" + "e".repeat(64)), {
+    ...payload,
+    services: [],
+  }));
   await assertSucceeds(getDocs(collection(owner, "quoteLinks")));
   await assertSucceeds(deleteDoc(doc(owner, "quoteLinks/" + token)));
   await assertFails(deleteDoc(doc(anon(), "quoteLinks/" + "a".repeat(64))));
@@ -288,6 +322,33 @@ test("only the owner can update invoice paid fields", async () => {
   await assertSucceeds(updateDoc(doc(owner, "invoices/i-sent"), {
     status: "sent", amountPaidCents: 0, balanceCents: 15000,
   }));
+});
+
+test("only the owner can save a valid recurring clean", async () => {
+  const owner = user("owner-uid", "owner@example.com");
+  const clean = {
+    customerId: "c1",
+    customerName: "Pat Example",
+    customerEmail: "pat.example@example.com",
+    customerPhone: "555-0101",
+    services: ["Regular clean", "Blinds"],
+    hours: 2.5,
+    rateCents: 5000,
+    frequency: "weekly",
+    startDate: "2026-01-01",
+    endDate: "",
+    paused: false,
+    notes: "Side gate.",
+    nextDate: "2026-01-01",
+  };
+  await assertFails(setDoc(doc(anon(), "recurringCleans/r-anon"), clean));
+  await assertFails(setDoc(doc(user("stranger-uid", "stranger@example.com"), "recurringCleans/r-stranger"), clean));
+  await assertFails(setDoc(doc(owner, "recurringCleans/r-code"), { ...clean, doorCode: "4521" }));
+  await assertFails(setDoc(doc(owner, "recurringCleans/r-freq"), { ...clean, frequency: "daily" }));
+  await assertSucceeds(setDoc(doc(owner, "recurringCleans/r-ok"), clean));
+  await assertSucceeds(getDoc(doc(owner, "recurringCleans/r-ok")));
+  await assertFails(getDoc(doc(anon(), "recurringCleans/r-ok")));
+  await assertSucceeds(deleteDoc(doc(owner, "recurringCleans/r-ok")));
 });
 
 test("a sent invoice can be voided with a reason and cannot be deleted", async () => {

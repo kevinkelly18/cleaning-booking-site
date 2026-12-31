@@ -998,9 +998,9 @@ a.btn { color: inherit; }
     billingLoad = new Promise((resolve, reject) => {
       const css = document.createElement("link");
       css.rel = "stylesheet";
-      css.href = "css/billing.css?v=8";
+      css.href = "css/billing.css?v=9";
       css.onload = () => {
-        const v = "?v=8";
+        const v = "?v=9";
         const srcs = [
           "vendor/jspdf.umd.min.js",
           "js/billing/money.js",
@@ -1008,6 +1008,7 @@ a.btn { color: inherit; }
           "js/billing/defaults.js",
           "js/billing/setup.js",
           "js/billing/docs.js",
+          "js/billing/recurring.js",
           "js/billing/store.js",
           "js/billing/links.js",
           "js/billing/pdf.js",

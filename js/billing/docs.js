@@ -36,11 +36,57 @@
     return normalizeCleanLevel(value) === "deep" ? "Deep clean" : "Standard clean";
   }
 
-  function cleanListLabel(doc) {
+  function cleanServiceName(value) {
+    return String(value || "").trim().replace(/\s+/g, " ").slice(0, 60);
+  }
+
+  function normalizeServices(list) {
+    const out = [];
+    const seen = new Set();
+    for (const item of Array.isArray(list) ? list : []) {
+      const name = cleanServiceName(item);
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+      if (out.length >= 24) break;
+    }
+    return out;
+  }
+
+  function legacyServices(doc) {
     const type = normalizeCleanType(doc && doc.cleanType);
-    const shortType = type === "office" ? "Office" : (type === "moveout" ? "Move-out" : "Home");
-    const shortLevel = normalizeCleanLevel(doc && doc.cleanLevel) === "deep" ? "Deep" : "Standard";
-    return shortType + ", " + shortLevel;
+    const level = normalizeCleanLevel(doc && doc.cleanLevel);
+    const names = [];
+    if (type === "office") names.push("Office clean");
+    else if (type === "moveout") names.push("Move-out clean");
+    else names.push("Regular clean");
+    names.push(level === "deep" ? "Deep clean" : "Standard clean");
+    return names;
+  }
+
+  function servicesFromDoc(doc) {
+    const chosen = normalizeServices(doc && doc.services);
+    if (chosen.length) return chosen;
+    return legacyServices(doc);
+  }
+
+  function servicesLabel(doc) {
+    return servicesFromDoc(doc).join(", ");
+  }
+
+  function legacyChoiceFromServices(services) {
+    const list = normalizeServices(services);
+    let cleanType = "home";
+    if (list.includes("Move-out clean") || list.includes("Move-in clean")) cleanType = "moveout";
+    else if (list.includes("Office clean") || list.includes("Commercial clean")) cleanType = "office";
+    const cleanLevel = list.includes("Deep clean") ? "deep" : "standard";
+    return { cleanType, cleanLevel };
+  }
+
+  function cleanListLabel(doc) {
+    return servicesLabel(doc);
   }
 
   function formatNumber(kind, seq) {
@@ -62,8 +108,9 @@
     return { serviceId: null, description: "", qty: "", rateCents: null, taxable: false };
   }
 
-  function jobDescription(cleanType, cleanLevel) {
-    return cleanTypeLabel(cleanType) + ", " + cleanLevelLabel(cleanLevel);
+  function jobDescription(docOrType, cleanLevel) {
+    if (docOrType && typeof docOrType === "object") return servicesLabel(docOrType);
+    return servicesLabel({ cleanType: docOrType, cleanLevel });
   }
 
   function isLegacyLines(lines) {
@@ -74,7 +121,7 @@
     const existing = doc && doc.lines && doc.lines[0] ? doc.lines[0] : {};
     return {
       serviceId: null,
-      description: jobDescription(doc && doc.cleanType, doc && doc.cleanLevel),
+      description: servicesLabel(doc),
       qty: existing.qty == null ? "" : existing.qty,
       rateCents: existing.rateCents == null || existing.rateCents === "" ? null : existing.rateCents,
       taxable: taxable == null ? !!existing.taxable : !!taxable,
@@ -198,6 +245,7 @@
       doc && doc.customerName,
       doc && doc.name,
       doc && doc.number,
+      servicesLabel(doc),
       amountHaystack(doc && doc.totalCents),
       amountHaystack(doc && doc.balanceCents),
     ].join(" ").toLowerCase();
@@ -231,15 +279,14 @@
   }
 
   function invoicesCsv(invoices, from, to) {
-    const header = ["Number", "Date", "Customer name", "Type", "Level", "Hours", "Rate", "Total", "Paid", "Balance", "Status"];
+    const header = ["Number", "Date", "Customer name", "Services", "Hours", "Rate", "Total", "Paid", "Balance", "Status"];
     const rows = (invoices || []).filter(inv => inDateRange(inv.issueDate, from, to)).map(inv => {
       const line = inv.lines && inv.lines[0] ? inv.lines[0] : {};
       return [
         inv.number || "",
         inv.issueDate || "",
         inv.customerName || "",
-        cleanListLabel(inv).split(", ")[0],
-        cleanLevelLabel(inv.cleanLevel),
+        servicesLabel(inv),
         line.qty == null ? "" : line.qty,
         csvMoney(line.rateCents || 0),
         csvMoney(inv.totalCents || 0),
@@ -303,6 +350,7 @@
       paymentInstructions: (settings && settings.paymentInstructions) || BILLING_PAY,
       cleanType: normalizeCleanType(doc.cleanType),
       cleanLevel: normalizeCleanLevel(doc.cleanLevel),
+      services: servicesFromDoc(doc),
       terms: doc.terms || (settings && settings.defaultTerms) || "Due on receipt",
       number: doc.number || "",
       issueDate: doc.issueDate || "",
@@ -319,7 +367,9 @@
       name: quote.taxName || "GST",
       rateBps: quote.taxRateBps || 0,
     };
+    const services = servicesFromDoc(quote);
     const lines = priceLines(quote.lines || [], money);
+    if (!isLegacyLines(lines) && lines[0]) lines[0] = { ...lines[0], description: services.join(", ") };
     const totals = totalsFor(lines, tax, money);
     return {
       kind: "invoice",
@@ -333,6 +383,7 @@
       serviceAddress: quote.serviceAddress || null,
       cleanType: normalizeCleanType(quote.cleanType),
       cleanLevel: normalizeCleanLevel(quote.cleanLevel),
+      services,
       lines,
       notes: quote.notes || "",
       issueDate: today,
@@ -393,6 +444,7 @@
       customerFirstName: firstName(quote.customerName),
       cleanType: normalizeCleanType(quote.cleanType),
       cleanLevel: normalizeCleanLevel(quote.cleanLevel),
+      services: servicesFromDoc(quote),
       hours: safeHours,
       rateCents,
       totalCents: snapshotTotalCents(quote, safeHours, rateCents),
@@ -422,6 +474,11 @@
     cleanTypeLabel,
     cleanLevelLabel,
     cleanListLabel,
+    cleanServiceName,
+    normalizeServices,
+    servicesFromDoc,
+    servicesLabel,
+    legacyChoiceFromServices,
     jobDescription,
     isLegacyLines,
     jobLine,

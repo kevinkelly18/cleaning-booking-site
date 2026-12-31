@@ -19,6 +19,9 @@
   const Defaults = (typeof module !== "undefined" && module.exports)
     ? require("./defaults.js")
     : root.BillingDefaults;
+  const Recurring = (typeof module !== "undefined" && module.exports)
+    ? require("./recurring.js")
+    : root.BillingRecurring;
 
   function stamp(uid, isNew) {
     const fb = (typeof firebase !== "undefined") ? firebase : null;
@@ -169,7 +172,70 @@
     });
   }
 
-  const api = { saveNew, saveDraft, createInvoiceFromQuote, recordPayment, deletePayment };
+  async function createRecurringDraft(db, cleanId, date, me, settings) {
+    const invoiceRef = db.doc("invoices/" + Recurring.invoiceId(cleanId, date));
+    const cleanRef = db.doc("recurringCleans/" + cleanId);
+    return db.runTransaction(async tx => {
+      const existing = await tx.get(invoiceRef);
+      const cleanSnap = await tx.get(cleanRef);
+      if (!cleanSnap.exists) return { created: false };
+      const clean = { id: cleanSnap.id, ...cleanSnap.data() };
+      const stampNew = stamp(me.uid, true);
+      const stampOld = stamp(me.uid, false);
+      if (existing.exists) {
+        if (clean.nextDate === date) {
+          tx.set(cleanRef, { nextDate: Recurring.nextDate(date, clean.frequency), lastOccurrenceDate: date, ...stampOld }, { merge: true });
+        }
+        return { created: false, id: invoiceRef.id };
+      }
+      const due = Recurring.dueDates(clean, date, 1);
+      if (!due.length || due[0] !== date) return { created: false };
+      const assigned = await nextNumber(tx, db, "invoices");
+      const body = {
+        ...Recurring.draftFromClean(clean, date, settings),
+        number: assigned.number,
+        numberSeq: assigned.seq,
+        ...stampNew,
+      };
+      tx.set(invoiceRef, body);
+      tx.set(cleanRef, {
+        nextDate: Recurring.nextDate(date, clean.frequency),
+        lastOccurrenceDate: date,
+        ...stampOld,
+      }, { merge: true });
+      return { created: true, id: invoiceRef.id, ...body };
+    });
+  }
+
+  async function generateRecurringDrafts(db, me, today, settings) {
+    const snap = await db.collection("recurringCleans").get();
+    const cleans = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    let created = 0;
+    for (const clean of cleans) {
+      let guard = 0;
+      while (created < Recurring.CATCH_UP_CAP && guard < 20) {
+        guard += 1;
+        const freshSnap = await db.doc("recurringCleans/" + clean.id).get();
+        if (!freshSnap.exists) break;
+        const fresh = { id: freshSnap.id, ...freshSnap.data() };
+        const due = Recurring.dueDates(fresh, today, 1);
+        if (!due.length) break;
+        const result = await createRecurringDraft(db, fresh.id, due[0], me, settings || Defaults.DEFAULT_SETTINGS);
+        if (result && result.created) created += 1;
+      }
+    }
+    let more = false;
+    const again = await db.collection("recurringCleans").get();
+    for (const doc of again.docs) {
+      if (Recurring.dueDates({ id: doc.id, ...doc.data() }, today, 1).length) {
+        more = true;
+        break;
+      }
+    }
+    return { created, more };
+  }
+
+  const api = { saveNew, saveDraft, createInvoiceFromQuote, recordPayment, deletePayment, generateRecurringDrafts };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BillingStore = api;
 })(this);

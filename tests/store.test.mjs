@@ -201,3 +201,72 @@ test("creating an invoice from an accepted quote twice still makes one invoice",
   assert.equal(first.lines[0].description, "Move-out clean, Deep clean");
   assert.equal(first.totalCents, 11068);
 });
+
+test("opening the dashboard creates due recurring drafts once, even if two owners open at the same time", async () => {
+  const db = firebase.firestore();
+  await db.doc("billing/settings").set({
+    taxEnabled: false, taxName: "GST", taxRateBps: 500, defaultTerms: "Due on receipt",
+  });
+  await db.doc("recurringCleans/clean-pat").set({
+    customerId: "fake-pat",
+    customerName: "Pat Example",
+    customerEmail: "pat.example@example.com",
+    customerPhone: "555-0101",
+    serviceAddress: { label: "Home", line1: "100 Fake Street", line2: "", city: "Langley" },
+    services: ["Regular clean", "Blinds"],
+    hours: 2.33,
+    rateCents: 4750,
+    frequency: "weekly",
+    startDate: "2026-01-01",
+    endDate: "",
+    paused: false,
+    notes: "Side gate.",
+    nextDate: "2026-01-01",
+  });
+  const settings = { taxEnabled: false, taxName: "GST", taxRateBps: 500, defaultTerms: "Due on receipt" };
+  const [first, second] = await Promise.all([
+    Store.generateRecurringDrafts(db, me, "2026-01-08", settings),
+    Store.generateRecurringDrafts(db, me, "2026-01-08", settings),
+  ]);
+  const invoices = await db.collection("invoices").get();
+  assert.equal(invoices.size, 2);
+  const ids = invoices.docs.map(doc => doc.id).sort();
+  assert.deepEqual(ids, ["r_clean-pat_2026-01-01", "r_clean-pat_2026-01-08"]);
+  const one = invoices.docs[0].data();
+  assert.equal(one.status, "draft");
+  assert.equal(one.totalCents, 11068);
+  assert.deepEqual(one.services, ["Regular clean", "Blinds"]);
+  assert.equal(one.lines[0].description, "Regular clean, Blinds");
+  const again = await Store.generateRecurringDrafts(db, me, "2026-01-08", settings);
+  assert.equal(again.created, 0);
+  const after = await db.collection("invoices").get();
+  assert.equal(after.size, 2);
+  assert.equal((first.created || 0) + (second.created || 0) >= 2, true);
+});
+
+test("recurring catch-up creates at most 6 drafts and says when more remain", async () => {
+  const db = firebase.firestore();
+  await db.doc("recurringCleans/clean-sam").set({
+    customerId: "fake-sam",
+    customerName: "Sam Sample",
+    customerEmail: "sam.sample@example.com",
+    customerPhone: "555-0102",
+    services: ["Office clean"],
+    hours: 3,
+    rateCents: 5000,
+    frequency: "weekly",
+    startDate: "2026-01-01",
+    endDate: "",
+    paused: false,
+    notes: "",
+    nextDate: "2026-01-01",
+  });
+  const settings = { taxEnabled: false, defaultTerms: "Due on receipt" };
+  const result = await Store.generateRecurringDrafts(db, me, "2026-03-01", settings);
+  assert.equal(result.created, 6);
+  assert.equal(result.more, true);
+  const invoices = await db.collection("invoices").get();
+  assert.equal(invoices.size, 6);
+  const clean = await db.doc("recurringCleans/clean-sam").get();
+  assert.equal(clean.data().nextDate, "2026-02-12");
+});
