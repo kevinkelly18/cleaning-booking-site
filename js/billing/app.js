@@ -14,6 +14,7 @@
   const Money = window.BillingMoney;
   const Docs = window.BillingDocs;
   const Store = window.BillingStore;
+  const Links = window.BillingLinks;
   const Pdf = window.BillingPdf;
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const $ = s => document.querySelector(s);
@@ -30,6 +31,8 @@
     services: [],
     quotes: [],
     invoices: [],
+    links: [],
+    syncing: false,
     save: "idle",
     draft: null,
     editor: null,
@@ -163,7 +166,11 @@
     });
     S.db.collection("quotes").onSnapshot(snap => {
       S.quotes = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      if (!active() || typing()) return;
+      refreshOpenQuote();
+      syncQuoteResponses();
+      if (!active()) return;
+      if (S.view === "quote" && S.editor && S.editor.status !== "draft") { render(); return; }
+      if (typing()) return;
       if (S.view === "quotes" || S.view === "home" || S.view === "quote") render();
     });
     S.db.collection("invoices").onSnapshot(snap => {
@@ -171,6 +178,52 @@
       if (!active() || typing()) return;
       if (S.view === "invoices" || S.view === "home" || S.view === "invoice") render();
     });
+    S.db.collection("quoteLinks").onSnapshot(snap => {
+      S.links = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      syncQuoteResponses();
+      if (!active()) return;
+      if (S.view === "quote" && S.editor && S.editor.status !== "draft") { render(); return; }
+      if (typing()) return;
+      if (S.view === "quotes" || S.view === "home" || S.view === "quote") render();
+    });
+  }
+
+  function refreshOpenQuote() {
+    if (!S.editor || S.editor.kind !== "quote" || !S.editor.id || S.editor.status === "draft") return;
+    const fresh = S.quotes.find(q => q.id === S.editor.id);
+    if (!fresh) return;
+    S.editor.status = fresh.status;
+    if (fresh.invoiceId) S.editor.invoiceId = fresh.invoiceId;
+  }
+
+  function linkForQuote(quoteId) {
+    return S.links.find(link => link.quoteId === quoteId) || null;
+  }
+
+  async function syncQuoteResponses() {
+    if (S.syncing || !S.db || !S.me) return;
+    const pending = S.links.filter(link => {
+      if (link.status !== "accepted" && link.status !== "declined") return false;
+      const quote = S.quotes.find(q => q.id === link.quoteId);
+      return quote && quote.status === "sent";
+    });
+    if (!pending.length) return;
+    S.syncing = true;
+    try {
+      for (const link of pending) {
+        const quote = S.quotes.find(q => q.id === link.quoteId);
+        if (!quote || quote.status !== "sent") continue;
+        await S.db.doc("quotes/" + quote.id).set({
+          status: link.status,
+          [link.status === "accepted" ? "acceptedAt" : "declinedAt"]: firebase.firestore.FieldValue.serverTimestamp(),
+          ...stamp(false),
+        }, { merge: true });
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      S.syncing = false;
+    }
   }
 
   function subnav() {
@@ -206,7 +259,24 @@
       <div class="panel">
         <h2>Quotes and invoices</h2>
         <p class="note">Make a quote or invoice, mark it sent, and share the PDF. Payments and overdue come later.</p>
-      </div>`;
+      </div>
+      ${recentQuoteBadges()}`;
+  }
+
+  function recentQuoteBadges() {
+    const today = Docs.todayYmd();
+    const rows = S.quotes.slice().sort((a, b) => String(b.number || "").localeCompare(String(a.number || ""))).slice(0, 5);
+    if (!rows.length) return "";
+    return `<div class="panel">
+      <h2>Recent quotes</h2>
+      <div class="list">${rows.map(doc => {
+        const status = Docs.displayQuoteStatus(doc, today);
+        return `<button class="card" type="button" data-open-doc="quote" data-id="${esc(doc.id)}">
+          <h3>${esc(doc.number || "Draft")} · ${esc(doc.customerName || "No customer yet")}</h3>
+          <div class="meta"><span class="status">${esc(statusLabel(status))}</span> · <span class="clean-label">${esc(Docs.cleanListLabel(doc))}</span> · ${esc(Money.formatCad(doc.totalCents || 0))}</div>
+        </button>`;
+      }).join("")}</div>
+    </div>`;
   }
 
   function docListView(kind) {
@@ -371,12 +441,38 @@
           <button class="btn" type="button" data-pdf>Share PDF</button>
           ${!locked ? `<button class="btn primary" type="button" data-mark-sent>Mark as sent</button>` : ""}
           ${!locked ? `<button class="btn danger" type="button" data-del-draft>Delete draft</button>` : ""}
+          ${doc.kind === "quote" && (doc.status === "sent" || doc.status === "accepted" || doc.status === "declined") ? quoteLinkButtons(doc) : ""}
           ${doc.kind === "quote" && doc.status === "sent" ? `<button class="btn primary" type="button" data-accept>Mark accepted</button><button class="btn" type="button" data-decline>Mark declined</button>` : ""}
           ${doc.kind === "quote" && doc.status === "accepted" ? `<button class="btn primary" type="button" data-make-invoice>Create invoice</button>` : ""}
           ${doc.kind === "invoice" && doc.status === "sent" ? `<button class="btn danger" type="button" data-void>Void invoice</button>` : ""}
         </div>
         ${doc.kind === "invoice" && doc.status === "void" ? `<p class="note">Voided: ${esc(doc.voidReason || "")}</p>` : ""}
+        ${doc.kind === "quote" ? quoteLinkPanel(doc) : ""}
       </div>`;
+  }
+
+  function quoteLinkButtons(doc) {
+    const link = linkForQuote(doc.id);
+    if (!link) {
+      return doc.status === "sent" ? `<button class="btn primary" type="button" data-make-link>Create share link</button>` : "";
+    }
+    return `<button class="btn" type="button" data-copy-link>Copy link</button>
+      <button class="btn" type="button" data-share-link>Share link</button>
+      <button class="btn danger" type="button" data-revoke-link>Revoke link</button>`;
+  }
+
+  function quoteLinkPanel(doc) {
+    const link = linkForQuote(doc.id);
+    if (!link) return "";
+    const url = Links.quoteUrl(link.id);
+    const reply = link.status === "accepted" ? "The customer accepted this quote."
+      : link.status === "declined" ? "The customer declined this quote."
+      : "This link is ready to send.";
+    return `<div class="panel" id="quoteLinkBox">
+      <p>${esc(reply)}</p>
+      ${link.responseNote ? `<p class="note">Customer message: ${esc(link.responseNote)}</p>` : ""}
+      <p class="note" id="quoteLinkUrl">${esc(url)}</p>
+    </div>`;
   }
 
   function customerMatches(c, q) {
@@ -859,7 +955,7 @@
       if (ev.target.closest("[data-accept]") || ev.target.closest("[data-decline]")) {
         const doc = S.editor;
         const accepted = !!ev.target.closest("[data-accept]");
-        const ok = await confirmBox(accepted ? "Mark this quote accepted?" : "Mark this quote declined?", "You can do this by hand for now. A customer link comes later.", accepted ? "Mark accepted" : "Mark declined");
+        const ok = await confirmBox(accepted ? "Mark this quote accepted?" : "Mark this quote declined?", "Use this if the customer answered by phone or in person.", accepted ? "Mark accepted" : "Mark declined");
         if (!ok) return;
         const status = accepted ? "accepted" : "declined";
         await S.db.doc("quotes/" + doc.id).set({
@@ -867,7 +963,72 @@
           [accepted ? "acceptedAt" : "declinedAt"]: firebase.firestore.FieldValue.serverTimestamp(),
           ...stamp(false),
         }, { merge: true });
+        const link = linkForQuote(doc.id);
+        if (link && link.status === "sent") {
+          await S.db.doc("quoteLinks/" + link.id).set({
+            status,
+            respondedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          }, { merge: true });
+        }
         doc.status = status;
+        render();
+        return;
+      }
+      if (ev.target.closest("[data-make-link]")) {
+        const doc = S.editor;
+        if (!doc || doc.kind !== "quote" || doc.status !== "sent") return;
+        if (Notes.notesLookLikeAccessSecret(doc.notes)) {
+          toast("Remove door codes, alarm codes, and key locations from the notes before you share this quote.");
+          return;
+        }
+        const existing = linkForQuote(doc.id);
+        if (existing) { render(); return; }
+        const token = Links.newToken();
+        const payload = Docs.publicQuoteLink({ ...doc, ...editorPayload(doc), id: doc.id, number: doc.number }, Notes.notesLookLikeAccessSecret);
+        await S.db.doc("quoteLinks/" + token).set(payload);
+        toast("Share link created.");
+        render();
+        return;
+      }
+      if (ev.target.closest("[data-copy-link]")) {
+        const link = S.editor && linkForQuote(S.editor.id);
+        if (!link) return;
+        const url = Links.quoteUrl(link.id);
+        try {
+          await navigator.clipboard.writeText(url);
+          toast("Link copied.");
+        } catch (e) {
+          toast(url);
+        }
+        return;
+      }
+      if (ev.target.closest("[data-share-link]")) {
+        const link = S.editor && linkForQuote(S.editor.id);
+        if (!link) return;
+        const url = Links.quoteUrl(link.id);
+        if (navigator.share) {
+          try {
+            await navigator.share({ title: "Quote " + (link.number || ""), text: "Your quote from Kristally Klean", url });
+          } catch (e) {
+            if (!e || e.name !== "AbortError") toast("Could not open the share menu.");
+          }
+        } else {
+          try {
+            await navigator.clipboard.writeText(url);
+            toast("Link copied.");
+          } catch (err) {
+            toast(url);
+          }
+        }
+        return;
+      }
+      if (ev.target.closest("[data-revoke-link]")) {
+        const link = S.editor && linkForQuote(S.editor.id);
+        if (!link) return;
+        const ok = await confirmBox("Revoke this link?", "The customer will not be able to open it anymore.", "Revoke link");
+        if (!ok) return;
+        await S.db.doc("quoteLinks/" + link.id).delete();
+        toast("Link revoked.");
         render();
         return;
       }

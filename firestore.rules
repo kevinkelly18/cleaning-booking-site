@@ -304,10 +304,60 @@ service cloud.firestore {
     match /recurringCleans/{id} {
       allow read, write: if isBillingOwner();
     }
-    // Stage 3 placeholder: a public quote-link read path will be added later
-    // using a long random token. Do not open any public read yet.
+    // Customer quote links. Anyone who has the long token may read that one
+    // link. Nobody except the owner may list links. A customer may only
+    // accept or decline a sent link that has not expired.
+    function quoteLinkTokenOk(token) {
+      return token.matches('[a-f0-9]{32,64}');
+    }
+    function quoteLinkCreateOk(token) {
+      let d = request.resource.data;
+      return quoteLinkTokenOk(token)
+        && d.keys().hasOnly([
+          'quoteId', 'number', 'issueDate', 'businessName', 'locationLine', 'phone', 'email',
+          'customerFirstName', 'cleanType', 'cleanLevel', 'hours', 'rateCents', 'totalCents',
+          'notes', 'status', 'expiresOn'
+        ])
+        && d.quoteId is string && d.quoteId.size() > 0 && d.quoteId.size() <= 80
+        && d.number is string && d.number.size() > 0 && d.number.size() <= 20
+        && d.issueDate is string && d.issueDate.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && d.businessName == 'Kristally Klean'
+        && d.locationLine == 'Langley, BC'
+        && d.phone == '604-928-5845'
+        && d.email == 'krista0509@hotmail.com'
+        && d.customerFirstName is string && d.customerFirstName.size() <= 40
+        && d.cleanType in ['home', 'office', 'moveout']
+        && d.cleanLevel in ['standard', 'deep']
+        && d.hours is number && d.hours >= 0 && d.hours <= 100
+        && d.rateCents is int && d.rateCents >= 0
+        && d.totalCents is int && d.totalCents >= 0
+        && d.notes is string && d.notes.size() <= 500
+        && d.status == 'sent'
+        && d.expiresOn is string && d.expiresOn.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
+    }
+    function quoteLinkStillOpen() {
+      let parts = resource.data.expiresOn.split('-');
+      let lastDay = timestamp.date(int(parts[0]), int(parts[1]), int(parts[2]));
+      return resource.data.status == 'sent'
+        && request.time < lastDay + duration.value(1, 'd');
+    }
+    function quoteLinkRespondOk() {
+      let diff = request.resource.data.diff(resource.data).affectedKeys();
+      let d = request.resource.data;
+      let noteOk = !diff.hasAny(['responseNote'])
+        || (d.responseNote is string && d.responseNote.size() <= 300);
+      return quoteLinkStillOpen()
+        && d.status in ['accepted', 'declined']
+        && diff.hasOnly(['status', 'respondedAt', 'responseNote'])
+        && d.respondedAt == request.time
+        && noteOk;
+    }
     match /quoteLinks/{token} {
-      allow read, write: if isBillingOwner();
+      allow get: if true;
+      allow list: if isBillingOwner();
+      allow create: if isBillingOwner() && quoteLinkCreateOk(token);
+      allow update: if isBillingOwner() || quoteLinkRespondOk();
+      allow delete: if isBillingOwner();
     }
   }
 }

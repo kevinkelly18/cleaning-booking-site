@@ -151,6 +151,42 @@ test("invoice from an accepted quote copies lines and starts as one draft", () =
   assert.equal(inv.cleanLevel, "deep");
 });
 
+test("a public quote link keeps only the customer-safe snapshot", () => {
+  const link = D.publicQuoteLink({
+    id: "q1",
+    number: "Q-1001",
+    issueDate: "2026-03-01",
+    expiryDate: "2026-03-31",
+    customerName: "Pat Example",
+    customerPhone: "555-0101",
+    customerEmail: "pat.example@example.com",
+    serviceAddress: { label: "Home", line1: "100 Fake Street", city: "Langley" },
+    cleanType: "moveout",
+    cleanLevel: "deep",
+    lines: [{ qty: 2.33, rateCents: 4750 }],
+    totalCents: 11068,
+    notes: "Please use the side gate.",
+  }, () => false);
+  assert.equal(link.customerFirstName, "Pat");
+  assert.equal(link.email, "krista0509@hotmail.com");
+  assert.equal(link.locationLine, "Langley, BC");
+  assert.equal(link.hours, 2.33);
+  assert.equal(link.rateCents, 4750);
+  assert.equal(link.totalCents, 11068);
+  assert.equal(link.notes, "Please use the side gate.");
+  assert.equal(link.customerPhone, undefined);
+  assert.equal(link.customerEmail, undefined);
+  assert.equal(link.serviceAddress, undefined);
+  assert.equal(link.customerName, undefined);
+  const blocked = D.publicQuoteLink({ customerName: "Pat Example", notes: "Door code 4521", lines: [] }, text => /door code/i.test(text));
+  assert.equal(blocked.notes, "");
+  const fromLine = D.publicQuoteLink({
+    customerName: "Pat Example",
+    lines: [{ qty: 2.33, rateCents: 4750 }],
+  }, () => false);
+  assert.equal(fromLine.totalCents, 11068);
+});
+
 test("document numbers use Q-1001 and INV-1001", () => {
   assert.equal(D.formatNumber("quotes", 1001), "Q-1001");
   assert.equal(D.formatNumber("invoices", 1001), "INV-1001");

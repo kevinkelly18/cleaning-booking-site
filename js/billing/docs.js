@@ -231,6 +231,51 @@
     return dt.toISOString().slice(0, 10);
   }
 
+  function firstName(name) {
+    const part = String(name || "").trim().split(/\s+/)[0] || "";
+    return part.slice(0, 40);
+  }
+
+  function customerNotes(notes, looksLikeSecret) {
+    const text = String(notes || "").trim();
+    if (!text) return "";
+    if (looksLikeSecret && looksLikeSecret(text)) return "";
+    return text.slice(0, 500);
+  }
+
+  function snapshotTotalCents(quote, hours, rateCents) {
+    if (quote && Number.isInteger(quote.totalCents)) return quote.totalCents;
+    if (!Number.isFinite(hours) || !Number.isInteger(rateCents)) return 0;
+    // Same half-up cent rounding as money.js, used when the open quote has not copied its total yet.
+    const scaled = Math.round(hours * 10000);
+    return Math.round((scaled * rateCents) / 10000);
+  }
+
+  function publicQuoteLink(quote, looksLikeSecret) {
+    const line = quote && quote.lines && quote.lines[0] ? quote.lines[0] : {};
+    const hours = line.qty === "" || line.qty == null ? 0 : Number(line.qty);
+    const rateCents = Number.isInteger(line.rateCents) ? line.rateCents : 0;
+    const safeHours = Number.isFinite(hours) ? hours : 0;
+    return {
+      quoteId: quote.id || "",
+      number: quote.number || "",
+      issueDate: quote.issueDate || "",
+      businessName: "Kristally Klean",
+      locationLine: "Langley, BC",
+      phone: "604-928-5845",
+      email: BILLING_EMAIL,
+      customerFirstName: firstName(quote.customerName),
+      cleanType: normalizeCleanType(quote.cleanType),
+      cleanLevel: normalizeCleanLevel(quote.cleanLevel),
+      hours: safeHours,
+      rateCents,
+      totalCents: snapshotTotalCents(quote, safeHours, rateCents),
+      notes: customerNotes(quote.notes, looksLikeSecret),
+      status: "sent",
+      expiresOn: quote.expiryDate || "",
+    };
+  }
+
   function todayYmd(date) {
     const d = date || new Date();
     const y = d.getFullYear();
@@ -268,6 +313,9 @@
     businessFromSettings,
     addDays,
     todayYmd,
+    firstName,
+    customerNotes,
+    publicQuoteLink,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BillingDocs = api;

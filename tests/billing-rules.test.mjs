@@ -1,6 +1,6 @@
 // Billing security-rule tests. Run with: npm test (Firestore emulator).
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, deleteDoc, updateDoc } from "firebase/firestore";
+import { doc, getDoc, getDocs, collection, setDoc, deleteDoc, updateDoc, serverTimestamp } from "firebase/firestore";
 import { readFileSync } from "node:fs";
 import test, { before, after, beforeEach } from "node:test";
 
@@ -25,7 +25,42 @@ beforeEach(async () => {
     await setDoc(doc(db, "billingCustomers/c1"), { name: "Pat Example", archived: false });
     await setDoc(doc(db, "billingServices/regular"), { name: "Regular / standard clean", active: true });
     await setDoc(doc(db, "public/settings"), { name: "Test Cleaners" });
-    await setDoc(doc(db, "quoteLinks/secret-token"), { quoteId: "q1" });
+    await setDoc(doc(db, "quoteLinks/" + "a".repeat(64)), {
+      quoteId: "q-sent",
+      number: "Q-1002",
+      issueDate: "2026-03-01",
+      businessName: "Kristally Klean",
+      locationLine: "Langley, BC",
+      phone: "604-928-5845",
+      email: "krista0509@hotmail.com",
+      customerFirstName: "Pat",
+      cleanType: "home",
+      cleanLevel: "standard",
+      hours: 2.33,
+      rateCents: 4750,
+      totalCents: 11068,
+      notes: "Please use the side gate.",
+      status: "sent",
+      expiresOn: "2099-01-01",
+    });
+    await setDoc(doc(db, "quoteLinks/" + "b".repeat(64)), {
+      quoteId: "q-sent",
+      number: "Q-1002",
+      issueDate: "2026-03-01",
+      businessName: "Kristally Klean",
+      locationLine: "Langley, BC",
+      phone: "604-928-5845",
+      email: "krista0509@hotmail.com",
+      customerFirstName: "Pat",
+      cleanType: "home",
+      cleanLevel: "standard",
+      hours: 2,
+      rateCents: 5000,
+      totalCents: 10000,
+      notes: "",
+      status: "sent",
+      expiresOn: "2020-01-01",
+    });
     await setDoc(doc(db, "quotes/q-draft"), {
       status: "draft", number: "Q-1001", totalCents: 10000, subtotalCents: 10000, taxCents: 0, taxableSubtotalCents: 0,
       cleanType: "home", cleanLevel: "standard",
@@ -57,7 +92,8 @@ test("signed-out visitors cannot read or write billing data", async () => {
   await assertFails(getDoc(doc(db, "billingCustomers/c1")));
   await assertFails(getDoc(doc(db, "billingServices/regular")));
   await assertFails(getDoc(doc(db, "members/owner-uid")));
-  await assertFails(getDoc(doc(db, "quoteLinks/secret-token")));
+  await assertSucceeds(getDoc(doc(db, "quoteLinks/" + "a".repeat(64))));
+  await assertFails(getDocs(collection(db, "quoteLinks")));
   await assertFails(setDoc(doc(db, "billing/settings"), { businessName: "Hacked" }));
   await assertFails(setDoc(doc(db, "billingCustomers/c2"), { name: "Nope" }));
 });
@@ -66,7 +102,8 @@ test("signed-in non-owners cannot read or write billing data", async () => {
   const stranger = user("stranger-uid", "stranger@example.com");
   await assertFails(getDoc(doc(stranger, "billing/settings")));
   await assertFails(setDoc(doc(stranger, "billingCustomers/c2"), { name: "Nope" }));
-  await assertFails(getDoc(doc(stranger, "quoteLinks/secret-token")));
+  await assertSucceeds(getDoc(doc(stranger, "quoteLinks/" + "a".repeat(64))));
+  await assertFails(getDocs(collection(stranger, "quoteLinks")));
 
   const helper = user("helper-uid", "helper@example.com");
   await assertFails(getDoc(doc(helper, "billing/settings")));
@@ -143,6 +180,70 @@ test("a sent quote cannot have its lines edited, but can be accepted", async () 
   const owner = user("owner-uid", "owner@example.com");
   await assertFails(updateDoc(doc(owner, "quotes/q-sent"), { customerName: "Changed", totalCents: 1 }));
   await assertSucceeds(updateDoc(doc(owner, "quotes/q-sent"), { status: "accepted" }));
+});
+
+test("a customer can accept or decline an open quote link and nothing else", async () => {
+  const open = "a".repeat(64);
+  const expired = "b".repeat(64);
+  const db = anon();
+  await assertFails(updateDoc(doc(db, "quoteLinks/" + open), { totalCents: 1 }));
+  await assertFails(updateDoc(doc(db, "quoteLinks/" + open), {
+    status: "accepted",
+    respondedAt: serverTimestamp(),
+    notes: "changed",
+  }));
+  await assertFails(updateDoc(doc(db, "quoteLinks/" + expired), {
+    status: "accepted",
+    respondedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(db, "quoteLinks/" + open), {
+    status: "declined",
+    respondedAt: serverTimestamp(),
+    responseNote: "x".repeat(301),
+  }));
+  await assertSucceeds(updateDoc(doc(db, "quoteLinks/" + open), {
+    status: "declined",
+    respondedAt: serverTimestamp(),
+    responseNote: "Please call me.",
+  }));
+  await assertFails(updateDoc(doc(db, "quoteLinks/" + open), {
+    status: "accepted",
+    respondedAt: serverTimestamp(),
+  }));
+  await assertFails(getDoc(doc(db, "quotes/q-sent")));
+  await assertFails(setDoc(doc(db, "invoices/from-public"), {
+    status: "draft", number: "INV-1099", totalCents: 100, subtotalCents: 100, taxCents: 0, taxableSubtotalCents: 0,
+    amountPaidCents: 0, cleanType: "home", cleanLevel: "standard",
+  }));
+});
+
+test("only the owner can create or revoke a quote link", async () => {
+  const owner = user("owner-uid", "owner@example.com");
+  const token = "c".repeat(64);
+  const payload = {
+    quoteId: "q-sent",
+    number: "Q-1002",
+    issueDate: "2026-03-01",
+    businessName: "Kristally Klean",
+    locationLine: "Langley, BC",
+    phone: "604-928-5845",
+    email: "krista0509@hotmail.com",
+    customerFirstName: "Pat",
+    cleanType: "moveout",
+    cleanLevel: "deep",
+    hours: 3.5,
+    rateCents: 5000,
+    totalCents: 17500,
+    notes: "",
+    status: "sent",
+    expiresOn: "2099-01-01",
+  };
+  await assertFails(setDoc(doc(anon(), "quoteLinks/" + token), payload));
+  await assertFails(setDoc(doc(owner, "quoteLinks/" + token), { ...payload, customerEmail: "pat.example@example.com" }));
+  await assertSucceeds(setDoc(doc(owner, "quoteLinks/" + token), payload));
+  await assertSucceeds(getDocs(collection(owner, "quoteLinks")));
+  await assertSucceeds(deleteDoc(doc(owner, "quoteLinks/" + token)));
+  await assertFails(deleteDoc(doc(anon(), "quoteLinks/" + "a".repeat(64))));
 });
 
 test("a sent invoice can be voided with a reason and cannot be deleted", async () => {
