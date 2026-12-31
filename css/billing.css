@@ -237,6 +237,16 @@
   font-weight: 700;
   font-size: .82rem;
 }
+.invoices-app .status.overdue {
+  background: var(--inv-bad-soft);
+  color: var(--inv-bad);
+}
+.invoices-app .pay-row {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--inv-line);
+}
 .invoices-app select {
   width: 100%;
   min-height: 44px;

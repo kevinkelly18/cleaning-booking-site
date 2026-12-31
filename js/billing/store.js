@@ -96,7 +96,80 @@
     });
   }
 
-  const api = { saveNew, saveDraft, createInvoiceFromQuote };
+  function paymentError(message) {
+    const err = new Error(message);
+    err.code = "payment";
+    return err;
+  }
+
+  async function recordPayment(db, invoiceId, input, me) {
+    const amountCents = input && input.amountCents;
+    const method = (input && input.method) || "etransfer";
+    if (!["etransfer", "cash", "cheque"].includes(method)) throw paymentError("Choose E-transfer, Cash, or Cheque.");
+    const paymentRef = db.collection("payments").doc();
+    const invoice = await db.runTransaction(async tx => {
+      const invRef = db.doc("invoices/" + invoiceId);
+      const snap = await tx.get(invRef);
+      if (!snap.exists) throw paymentError("Invoice not found");
+      const inv = snap.data();
+      if (inv.status === "void") throw paymentError("A void invoice cannot take a payment");
+      if (inv.status === "draft") throw paymentError("Mark the invoice as sent before recording a payment");
+      const paid = Number(inv.amountPaidCents) || 0;
+      let state;
+      try {
+        state = Money.applyPayments(inv.totalCents, [paid + amountCents]);
+      } catch (e) {
+        throw paymentError(e.message);
+      }
+      const body = {
+        invoiceId,
+        invoiceNumber: inv.number || "",
+        customerName: inv.customerName || "",
+        amountCents,
+        date: (input && input.date) || Docs.todayYmd(),
+        method,
+        reference: String((input && input.reference) || "").slice(0, 80),
+        note: String((input && input.note) || "").slice(0, 300),
+        ...stamp(me.uid, true),
+      };
+      tx.set(paymentRef, body);
+      const patch = {
+        status: state.status,
+        amountPaidCents: state.amountPaidCents,
+        balanceCents: state.balanceCents,
+        ...stamp(me.uid, false),
+      };
+      if (state.status === "paid") patch.paidAt = stamp(me.uid, false).updatedAt;
+      tx.set(invRef, patch, { merge: true });
+      return { id: invoiceId, ...inv, ...state };
+    });
+    return { payment: { id: paymentRef.id }, invoice };
+  }
+
+  async function deletePayment(db, paymentId, me) {
+    return db.runTransaction(async tx => {
+      const payRef = db.doc("payments/" + paymentId);
+      const paySnap = await tx.get(payRef);
+      if (!paySnap.exists) throw paymentError("Payment not found");
+      const payment = paySnap.data();
+      const invRef = db.doc("invoices/" + payment.invoiceId);
+      const invSnap = await tx.get(invRef);
+      if (!invSnap.exists) throw paymentError("Invoice not found");
+      const inv = invSnap.data();
+      const paid = Math.max(0, (Number(inv.amountPaidCents) || 0) - (Number(payment.amountCents) || 0));
+      const state = Money.applyPayments(inv.totalCents, paid ? [paid] : []);
+      tx.delete(payRef);
+      tx.set(invRef, {
+        status: state.status,
+        amountPaidCents: state.amountPaidCents,
+        balanceCents: state.balanceCents,
+        ...stamp(me.uid, false),
+      }, { merge: true });
+      return { id: invSnap.id, ...inv, ...state };
+    });
+  }
+
+  const api = { saveNew, saveDraft, createInvoiceFromQuote, recordPayment, deletePayment };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BillingStore = api;
 })(this);

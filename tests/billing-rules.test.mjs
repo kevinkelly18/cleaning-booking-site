@@ -246,6 +246,50 @@ test("only the owner can create or revoke a quote link", async () => {
   await assertFails(deleteDoc(doc(anon(), "quoteLinks/" + "a".repeat(64))));
 });
 
+test("only the owner can record a valid payment", async () => {
+  const owner = user("owner-uid", "owner@example.com");
+  const payment = {
+    invoiceId: "i-sent",
+    invoiceNumber: "INV-1002",
+    customerName: "Pat Example",
+    amountCents: 4000,
+    date: "2026-12-10",
+    method: "etransfer",
+    reference: "",
+    note: "",
+  };
+  await assertFails(setDoc(doc(anon(), "payments/p-anon"), payment));
+  await assertFails(setDoc(doc(user("stranger-uid", "stranger@example.com"), "payments/p-stranger"), payment));
+  await assertFails(setDoc(doc(owner, "payments/p-zero"), { ...payment, amountCents: 0 }));
+  await assertFails(setDoc(doc(owner, "payments/p-frac"), { ...payment, amountCents: 10.5 }));
+  await assertFails(setDoc(doc(owner, "payments/p-method"), { ...payment, method: "bitcoin" }));
+  await assertFails(setDoc(doc(owner, "payments/p-noid"), { ...payment, invoiceId: "" }));
+  await assertSucceeds(setDoc(doc(owner, "payments/p-ok"), payment));
+  await assertSucceeds(getDoc(doc(owner, "payments/p-ok")));
+  await assertFails(getDoc(doc(anon(), "payments/p-ok")));
+  await assertSucceeds(deleteDoc(doc(owner, "payments/p-ok")));
+  await assertFails(deleteDoc(doc(anon(), "payments/p-ok")));
+});
+
+test("only the owner can update invoice paid fields", async () => {
+  const owner = user("owner-uid", "owner@example.com");
+  await assertFails(updateDoc(doc(anon(), "invoices/i-sent"), {
+    status: "partly_paid", amountPaidCents: 4000, balanceCents: 11000,
+  }));
+  await assertFails(updateDoc(doc(owner, "invoices/i-sent"), {
+    status: "partly_paid", amountPaidCents: 4000, balanceCents: 11000, customerName: "Changed",
+  }));
+  await assertSucceeds(updateDoc(doc(owner, "invoices/i-sent"), {
+    status: "partly_paid", amountPaidCents: 4000, balanceCents: 11000,
+  }));
+  await assertSucceeds(updateDoc(doc(owner, "invoices/i-sent"), {
+    status: "paid", amountPaidCents: 15000, balanceCents: 0,
+  }));
+  await assertSucceeds(updateDoc(doc(owner, "invoices/i-sent"), {
+    status: "sent", amountPaidCents: 0, balanceCents: 15000,
+  }));
+});
+
 test("a sent invoice can be voided with a reason and cannot be deleted", async () => {
   const owner = user("owner-uid", "owner@example.com");
   await assertFails(updateDoc(doc(owner, "invoices/i-sent"), { customerName: "Changed" }));

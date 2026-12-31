@@ -123,6 +123,65 @@ test("simultaneous quote creation gives unique numbers", async () => {
   assert.equal(new Set(numbers).size, 4);
 });
 
+async function sentInvoice(db) {
+  const quote = await Store.saveNew(db, "quotes", { ...draftQuote(), status: "accepted" }, me);
+  const invoice = await Store.createInvoiceFromQuote(db, quote.id, me, "2026-12-01");
+  await db.doc("invoices/" + invoice.id).set({
+    status: "sent",
+    sentDate: "2026-12-01",
+    amountPaidCents: 0,
+    balanceCents: invoice.totalCents,
+  }, { merge: true });
+  return { ...invoice, status: "sent", sentDate: "2026-12-01", amountPaidCents: 0, balanceCents: invoice.totalCents };
+}
+
+test("a partial payment marks the invoice partly paid and a second payment can finish it", async () => {
+  const db = firebase.firestore();
+  const invoice = await sentInvoice(db);
+  const first = await Store.recordPayment(db, invoice.id, {
+    amountCents: 4000, date: "2026-12-10", method: "etransfer", reference: "e-1", note: "",
+  }, me);
+  assert.equal(first.invoice.status, "partly_paid");
+  assert.equal(first.invoice.amountPaidCents, 4000);
+  assert.equal(first.invoice.balanceCents, 7068);
+  const second = await Store.recordPayment(db, invoice.id, {
+    amountCents: 7068, date: "2026-12-12", method: "cash", reference: "", note: "",
+  }, me);
+  assert.equal(second.invoice.status, "paid");
+  assert.equal(second.invoice.balanceCents, 0);
+  const payments = await db.collection("payments").get();
+  assert.equal(payments.size, 2);
+});
+
+test("an overpayment is blocked and a void invoice cannot take a payment", async () => {
+  const db = firebase.firestore();
+  const invoice = await sentInvoice(db);
+  await assert.rejects(
+    () => Store.recordPayment(db, invoice.id, { amountCents: 11069, date: "2026-12-10", method: "cheque" }, me),
+    /more than the balance/i
+  );
+  await db.doc("invoices/" + invoice.id).set({ status: "void", voidReason: "Entered twice" }, { merge: true });
+  await assert.rejects(
+    () => Store.recordPayment(db, invoice.id, { amountCents: 1000, date: "2026-12-10", method: "cash" }, me),
+    /void/i
+  );
+});
+
+test("deleting a payment recalculates the invoice status", async () => {
+  const db = firebase.firestore();
+  const invoice = await sentInvoice(db);
+  const saved = await Store.recordPayment(db, invoice.id, {
+    amountCents: 11068, date: "2026-12-10", method: "etransfer",
+  }, me);
+  assert.equal(saved.invoice.status, "paid");
+  const after = await Store.deletePayment(db, saved.payment.id, me);
+  assert.equal(after.status, "sent");
+  assert.equal(after.amountPaidCents, 0);
+  assert.equal(after.balanceCents, 11068);
+  const payments = await db.collection("payments").get();
+  assert.equal(payments.size, 0);
+});
+
 test("creating an invoice from an accepted quote twice still makes one invoice", async () => {
   const db = firebase.firestore();
   const quote = await Store.saveNew(db, "quotes", { ...draftQuote(), status: "accepted" }, me);

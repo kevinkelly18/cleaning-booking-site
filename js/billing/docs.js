@@ -115,15 +115,51 @@
     return status;
   }
 
-  function displayInvoiceStatus(invoice) {
-    return (invoice && invoice.status) || "draft";
+  function daysBetween(fromYmd, toYmd) {
+    const a = String(fromYmd || "").split("-").map(Number);
+    const b = String(toYmd || "").split("-").map(Number);
+    if (a.length !== 3 || b.length !== 3 || a.some(n => !n) || b.some(n => !n)) return 0;
+    const start = Date.UTC(a[0], a[1] - 1, a[2]);
+    const end = Date.UTC(b[0], b[1] - 1, b[2]);
+    return Math.round((end - start) / 86400000);
   }
 
-  function homeTotals(quotes, invoices, today) {
+  function invoiceSentYmd(invoice) {
+    if (!invoice) return "";
+    if (invoice.sentDate && /^\d{4}-\d{2}-\d{2}$/.test(invoice.sentDate)) return invoice.sentDate;
+    if (invoice.sentAt && typeof invoice.sentAt.toDate === "function") return todayYmd(invoice.sentAt.toDate());
+    if (typeof invoice.sentAt === "string" && invoice.sentAt.length >= 10) return invoice.sentAt.slice(0, 10);
+    return invoice.issueDate || "";
+  }
+
+  function invoiceBalanceCents(invoice) {
+    if (!invoice) return 0;
+    if (Number.isInteger(invoice.balanceCents)) return Math.max(0, invoice.balanceCents);
+    const total = Number(invoice.totalCents) || 0;
+    const paid = Number(invoice.amountPaidCents) || 0;
+    return Math.max(0, total - paid);
+  }
+
+  function displayInvoiceStatus(invoice, today, overdueAfterDays) {
+    const status = (invoice && invoice.status) || "draft";
+    if (status === "draft" || status === "void" || status === "paid") return status;
+    if (invoiceBalanceCents(invoice) <= 0) return status === "partly_paid" ? "paid" : status;
+    if (!today) return status;
+    const days = overdueAfterDays == null ? 14 : Number(overdueAfterDays);
+    const sent = invoiceSentYmd(invoice);
+    if (sent && Number.isFinite(days) && daysBetween(sent, today) >= days) return "overdue";
+    return status;
+  }
+
+  function homeTotals(quotes, invoices, today, opts) {
+    const options = opts || {};
+    const overdueAfterDays = options.overdueAfterDays == null ? 14 : options.overdueAfterDays;
     let outstandingCents = 0;
     let awaitingReplyCents = 0;
     let draftCents = 0;
     let draftCount = 0;
+    let overdueCount = 0;
+    let paidThisMonthCents = 0;
     for (const quote of quotes || []) {
       const status = displayQuoteStatus(quote, today);
       const total = Number(quote.totalCents) || 0;
@@ -131,15 +167,105 @@
       if (status === "sent") awaitingReplyCents += total;
     }
     for (const invoice of invoices || []) {
-      const status = displayInvoiceStatus(invoice);
+      const stored = (invoice && invoice.status) || "draft";
+      const shown = displayInvoiceStatus(invoice, today, overdueAfterDays);
       const total = Number(invoice.totalCents) || 0;
-      const paid = Number(invoice.amountPaidCents) || 0;
-      if (status === "draft") { draftCents += total; draftCount += 1; }
-      if (status === "sent" || status === "partly_paid" || status === "overdue") {
-        outstandingCents += Math.max(0, total - paid);
+      if (stored === "draft") { draftCents += total; draftCount += 1; }
+      if (stored === "sent" || stored === "partly_paid" || stored === "overdue") {
+        outstandingCents += invoiceBalanceCents(invoice);
+      }
+      if (shown === "overdue") overdueCount += 1;
+    }
+    const month = String(today || "").slice(0, 7);
+    for (const payment of options.payments || []) {
+      if (month && String(payment.date || "").slice(0, 7) === month) {
+        paidThisMonthCents += Number(payment.amountCents) || 0;
       }
     }
-    return { outstandingCents, awaitingReplyCents, draftCents, draftCount };
+    return { outstandingCents, awaitingReplyCents, draftCents, draftCount, overdueCount, paidThisMonthCents };
+  }
+
+  function amountHaystack(cents) {
+    const n = Number(cents) || 0;
+    const dollars = (n / 100).toFixed(2);
+    return [String(n), dollars, "$" + dollars].join(" ");
+  }
+
+  function matchesSearch(doc, query) {
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) return true;
+    const hay = [
+      doc && doc.customerName,
+      doc && doc.name,
+      doc && doc.number,
+      amountHaystack(doc && doc.totalCents),
+      amountHaystack(doc && doc.balanceCents),
+    ].join(" ").toLowerCase();
+    return hay.includes(q);
+  }
+
+  function csvCell(value) {
+    const text = String(value ?? "");
+    if (/[",\n]/.test(text)) return '"' + text.replace(/"/g, '""') + '"';
+    return text;
+  }
+
+  function csvMoney(cents) {
+    const n = Number(cents) || 0;
+    const sign = n < 0 ? "-" : "";
+    const abs = Math.abs(n);
+    return sign + Math.floor(abs / 100) + "." + String(abs % 100).padStart(2, "0");
+  }
+
+  function inDateRange(ymd, from, to) {
+    const day = String(ymd || "");
+    if (from && day < from) return false;
+    if (to && day > to) return false;
+    return true;
+  }
+
+  function methodLabel(method) {
+    if (method === "cash") return "Cash";
+    if (method === "cheque") return "Cheque";
+    return "E-transfer";
+  }
+
+  function invoicesCsv(invoices, from, to) {
+    const header = ["Number", "Date", "Customer name", "Type", "Level", "Hours", "Rate", "Total", "Paid", "Balance", "Status"];
+    const rows = (invoices || []).filter(inv => inDateRange(inv.issueDate, from, to)).map(inv => {
+      const line = inv.lines && inv.lines[0] ? inv.lines[0] : {};
+      return [
+        inv.number || "",
+        inv.issueDate || "",
+        inv.customerName || "",
+        cleanListLabel(inv).split(", ")[0],
+        cleanLevelLabel(inv.cleanLevel),
+        line.qty == null ? "" : line.qty,
+        csvMoney(line.rateCents || 0),
+        csvMoney(inv.totalCents || 0),
+        csvMoney(inv.amountPaidCents || 0),
+        csvMoney(invoiceBalanceCents(inv)),
+        inv.status || "",
+      ].map(csvCell).join(",");
+    });
+    return [header.join(","), ...rows].join("\n") + "\n";
+  }
+
+  function paymentsCsv(payments, invoices, from, to) {
+    const byId = {};
+    for (const inv of invoices || []) byId[inv.id] = inv;
+    const header = ["Date", "Invoice number", "Customer name", "Method", "Amount"];
+    const rows = (payments || []).filter(pay => inDateRange(pay.date, from, to)).map(pay => {
+      const inv = byId[pay.invoiceId] || {};
+      return [
+        pay.date || "",
+        pay.invoiceNumber || inv.number || "",
+        pay.customerName || inv.customerName || "",
+        methodLabel(pay.method),
+        csvMoney(pay.amountCents || 0),
+      ].map(csvCell).join(",");
+    });
+    return [header.join(","), ...rows].join("\n") + "\n";
   }
 
   function businessFromSettings(settings) {
@@ -307,7 +433,13 @@
     totalsFor,
     displayQuoteStatus,
     displayInvoiceStatus,
+    invoiceBalanceCents,
+    invoiceSentYmd,
     homeTotals,
+    matchesSearch,
+    methodLabel,
+    invoicesCsv,
+    paymentsCsv,
     buildSnapshot,
     invoiceFromQuote,
     businessFromSettings,

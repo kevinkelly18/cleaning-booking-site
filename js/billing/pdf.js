@@ -165,7 +165,40 @@
     pdf.setFont("helvetica", "bold");
     pdf.text("Total", 360, y);
     pdf.text(money(totals.totalCents), pageW - 54, y, { align: "right" });
-    y += 28;
+    y += 16;
+    if (kind === "Invoice") {
+      const paid = Number(doc.amountPaidCents) || 0;
+      const balance = doc.balanceCents != null ? Number(doc.balanceCents) : Math.max(0, (totals.totalCents || 0) - paid);
+      pdf.setFont("helvetica", "normal");
+      pdf.text("Paid", 360, y);
+      pdf.text(money(paid), pageW - 54, y, { align: "right" });
+      y += 16;
+      pdf.setFont("helvetica", "bold");
+      pdf.text("Balance due", 360, y);
+      pdf.text(money(balance), pageW - 54, y, { align: "right" });
+      y += 18;
+      if (doc.status === "paid" || balance === 0 && paid > 0) {
+        pdf.setTextColor(23, 121, 74);
+        pdf.setFontSize(16);
+        pdf.text("PAID", 48, y);
+        pdf.setTextColor(40, 50, 48);
+        pdf.setFontSize(10);
+        y += 18;
+        const payments = doc.payments || [];
+        if (payments.length) {
+          pdf.setFont("helvetica", "bold");
+          pdf.text("Payments received", 48, y);
+          y += 14;
+          pdf.setFont("helvetica", "normal");
+          payments.forEach(p => {
+            const line = (p.date || "") + "  " + Docs.methodLabel(p.method) + "  " + money(p.amountCents || 0);
+            pdf.text(line, 48, y);
+            y += 14;
+          });
+        }
+      }
+    }
+    y += 12;
 
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(11);

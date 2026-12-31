@@ -79,6 +79,26 @@ test("mixed taxable lines tax only the taxable part", () => {
   assert.equal(t.totalCents, 12750);
 });
 
+test("payments update paid amount, balance, and invoice status", () => {
+  const partial = M.applyPayments(11068, [4000]);
+  assert.equal(partial.amountPaidCents, 4000);
+  assert.equal(partial.balanceCents, 7068);
+  assert.equal(partial.status, "partly_paid");
+  const full = M.applyPayments(11068, [4000, 7068]);
+  assert.equal(full.amountPaidCents, 11068);
+  assert.equal(full.balanceCents, 0);
+  assert.equal(full.status, "paid");
+  const none = M.applyPayments(11068, []);
+  assert.equal(none.status, "sent");
+  assert.equal(none.balanceCents, 11068);
+});
+
+test("an overpayment is rejected and a zero payment is rejected", () => {
+  assert.throws(() => M.applyPayments(11068, [11069]), /more than the balance/i);
+  assert.throws(() => M.applyPayments(11068, [0]), /more than zero/i);
+  assert.throws(() => M.applyPayments(11068, [10.5]), /whole cents/i);
+});
+
 test("computeTotals is the one shared function for document totals", () => {
   assert.equal(typeof M.computeTotals, "function");
   const again = M.computeTotals(

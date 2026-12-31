@@ -151,6 +151,91 @@ test("invoice from an accepted quote copies lines and starts as one draft", () =
   assert.equal(inv.cleanLevel, "deep");
 });
 
+test("an unpaid invoice becomes overdue after the setting number of days", () => {
+  const invoice = { status: "sent", issueDate: "2026-12-01", sentDate: "2026-12-01", totalCents: 11068, amountPaidCents: 0, balanceCents: 11068 };
+  assert.equal(D.displayInvoiceStatus(invoice, "2026-12-14", 14), "sent");
+  assert.equal(D.displayInvoiceStatus(invoice, "2026-12-15", 14), "overdue");
+  assert.equal(D.displayInvoiceStatus({ ...invoice, status: "partly_paid", amountPaidCents: 4000, balanceCents: 7068 }, "2026-12-15", 14), "overdue");
+  assert.equal(D.displayInvoiceStatus({ ...invoice, status: "paid", amountPaidCents: 11068, balanceCents: 0 }, "2026-12-20", 14), "paid");
+  assert.equal(D.displayInvoiceStatus({ ...invoice, status: "void" }, "2026-12-20", 14), "void");
+  assert.equal(D.displayInvoiceStatus({ ...invoice, status: "draft" }, "2026-12-20", 14), "draft");
+});
+
+test("home summary counts total owed, overdue invoices, and payments this month", () => {
+  const invoices = [
+    { status: "sent", sentDate: "2026-12-01", issueDate: "2026-12-01", totalCents: 11068, amountPaidCents: 0, balanceCents: 11068 },
+    { status: "partly_paid", sentDate: "2026-12-20", issueDate: "2026-12-20", totalCents: 8000, amountPaidCents: 3000, balanceCents: 5000 },
+    { status: "paid", sentDate: "2026-12-02", totalCents: 5000, amountPaidCents: 5000, balanceCents: 0 },
+    { status: "void", sentDate: "2026-12-01", totalCents: 7000, amountPaidCents: 0, balanceCents: 7000 },
+    { status: "draft", totalCents: 3000, amountPaidCents: 0 },
+  ];
+  const payments = [
+    { date: "2026-12-10", amountCents: 3000 },
+    { date: "2026-11-30", amountCents: 2000 },
+    { date: "2026-12-22", amountCents: 5000 },
+  ];
+  const t = D.homeTotals([], invoices, "2026-12-31", { overdueAfterDays: 14, payments });
+  assert.equal(t.outstandingCents, 16068);
+  assert.equal(t.overdueCount, 1);
+  assert.equal(t.paidThisMonthCents, 8000);
+});
+
+test("list search matches customer name, document number, and amount", () => {
+  const invoice = { customerName: "Pat Example", number: "INV-1002", totalCents: 11068, status: "sent" };
+  assert.equal(D.matchesSearch(invoice, "pat"), true);
+  assert.equal(D.matchesSearch(invoice, "INV-1002"), true);
+  assert.equal(D.matchesSearch(invoice, "inv-1002"), true);
+  assert.equal(D.matchesSearch(invoice, "110.68"), true);
+  assert.equal(D.matchesSearch(invoice, "$110.68"), true);
+  assert.equal(D.matchesSearch(invoice, "Sam"), false);
+  const quote = { customerName: "Sam Sample", number: "Q-1001", totalCents: 5000 };
+  assert.equal(D.matchesSearch(quote, "Q-1001"), true);
+  assert.equal(D.matchesSearch({ name: "Riley Demo" }, "riley"), true);
+});
+
+test("invoice and payment exports leave out address, phone, and email", () => {
+  const invoices = [{
+    number: "INV-1002",
+    issueDate: "2026-12-02",
+    customerName: "Pat Example",
+    customerPhone: "555-0101",
+    customerEmail: "pat.example@example.com",
+    serviceAddress: { line1: "100 Fake Street" },
+    cleanType: "moveout",
+    cleanLevel: "deep",
+    lines: [{ qty: 2.33, rateCents: 4750 }],
+    totalCents: 11068,
+    amountPaidCents: 4000,
+    balanceCents: 7068,
+    status: "partly_paid",
+  }];
+  const payments = [{
+    date: "2026-12-10",
+    invoiceNumber: "INV-1002",
+    customerName: "Pat Example",
+    method: "etransfer",
+    amountCents: 4000,
+    invoiceId: "inv1",
+  }];
+  const invoiceCsv = D.invoicesCsv(invoices, "2026-12-01", "2026-12-31");
+  const paymentCsv = D.paymentsCsv(payments, invoices, "2026-12-01", "2026-12-31");
+  assert.match(invoiceCsv, /INV-1002/);
+  assert.match(invoiceCsv, /Pat Example/);
+  assert.match(invoiceCsv, /Move-out/);
+  assert.match(invoiceCsv, /110\.68/);
+  assert.match(invoiceCsv, /40\.00/);
+  assert.match(invoiceCsv, /70\.68/);
+  assert.equal(invoiceCsv.includes("555-0101"), false);
+  assert.equal(invoiceCsv.includes("pat.example@example.com"), false);
+  assert.equal(invoiceCsv.includes("100 Fake Street"), false);
+  assert.match(paymentCsv, /2026-12-10/);
+  assert.match(paymentCsv, /INV-1002/);
+  assert.match(paymentCsv, /E-transfer/);
+  assert.match(paymentCsv, /40\.00/);
+  assert.equal(paymentCsv.includes("555-0101"), false);
+  assert.equal(D.invoicesCsv(invoices, "2026-12-03", "2026-12-31").includes("INV-1002"), false);
+});
+
 test("a public quote link keeps only the customer-safe snapshot", () => {
   const link = D.publicQuoteLink({
     id: "q1",

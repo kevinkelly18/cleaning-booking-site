@@ -71,7 +71,21 @@
     };
   }
 
-  const api = { parseCad, formatCad, lineTotalCents, computeTotals };
+  function applyPayments(totalCents, amounts) {
+    const total = asInt(totalCents);
+    let paid = 0;
+    for (const raw of amounts || []) {
+      if (!Number.isInteger(raw)) throw new Error("Payment must be whole cents");
+      if (raw <= 0) throw new Error("Payment must be more than zero");
+      paid += raw;
+      if (paid > total) throw new Error("That payment is more than the balance due");
+    }
+    const balanceCents = total - paid;
+    const status = paid === 0 ? "sent" : (balanceCents === 0 ? "paid" : "partly_paid");
+    return { amountPaidCents: paid, balanceCents, status };
+  }
+
+  const api = { parseCad, formatCad, lineTotalCents, computeTotals, applyPayments };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BillingMoney = api;
 })(this);

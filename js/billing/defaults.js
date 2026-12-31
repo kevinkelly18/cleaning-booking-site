@@ -34,6 +34,7 @@
     settingsVersion: 1,
     defaultTerms: "Due on receipt",
     quoteExpiryDays: 30,
+    overdueAfterDays: 14,
     taxEnabled: false,
     taxName: "GST",
     taxRateBps: 500,

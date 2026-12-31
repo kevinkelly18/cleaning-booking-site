@@ -26,6 +26,10 @@
     customerId: null,
     q: "",
     showArchived: false,
+    statusFilter: "all",
+    payments: [],
+    exportFrom: "",
+    exportTo: "",
     settings: null,
     customers: [],
     services: [],
@@ -126,6 +130,8 @@
     S.draft = null;
     S.editor = null;
     S.save = "idle";
+    S.q = "";
+    S.statusFilter = "all";
     render();
     window.scrollTo(0, 0);
   }
@@ -175,8 +181,16 @@
     });
     S.db.collection("invoices").onSnapshot(snap => {
       S.invoices = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      if (!active() || typing()) return;
+      refreshOpenInvoice();
+      if (!active()) return;
+      if (S.view === "invoice" && S.editor && S.editor.status !== "draft") { render(); return; }
+      if (typing()) return;
       if (S.view === "invoices" || S.view === "home" || S.view === "invoice") render();
+    });
+    S.db.collection("payments").onSnapshot(snap => {
+      S.payments = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (!active() || typing()) return;
+      if (S.view === "invoices" || S.view === "home" || S.view === "invoice" || S.view === "export") render();
     });
     S.db.collection("quoteLinks").onSnapshot(snap => {
       S.links = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -194,6 +208,30 @@
     if (!fresh) return;
     S.editor.status = fresh.status;
     if (fresh.invoiceId) S.editor.invoiceId = fresh.invoiceId;
+  }
+
+  function refreshOpenInvoice() {
+    if (!S.editor || S.editor.kind !== "invoice" || !S.editor.id || S.editor.status === "draft") return;
+    const fresh = S.invoices.find(inv => inv.id === S.editor.id);
+    if (!fresh) return;
+    S.editor.status = fresh.status;
+    S.editor.amountPaidCents = fresh.amountPaidCents;
+    S.editor.balanceCents = fresh.balanceCents;
+    S.editor.voidReason = fresh.voidReason;
+  }
+
+  function overdueDays() {
+    const n = Number((S.settings && S.settings.overdueAfterDays) || D.DEFAULT_SETTINGS.overdueAfterDays || 14);
+    return Number.isFinite(n) && n > 0 ? n : 14;
+  }
+
+  function paymentsFor(invoiceId) {
+    return S.payments.filter(p => p.invoiceId === invoiceId)
+      .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+  }
+
+  function statusClass(status) {
+    return status === "overdue" ? "status overdue" : "status";
   }
 
   function linkForQuote(quoteId) {
@@ -235,6 +273,7 @@
       <button type="button" data-inv="customers" aria-selected="${cur === "customers"}">Customers</button>
       <button type="button" data-inv="services" aria-selected="${cur === "services"}">Services</button>
       <button type="button" data-inv="settings" aria-selected="${cur === "settings"}">Settings</button>
+      <button type="button" data-inv="export" aria-selected="${cur === "export"}">Export</button>
     </nav>`;
   }
 
@@ -245,12 +284,13 @@
 
   function homeView() {
     const today = Docs.todayYmd();
-    const t = Docs.homeTotals(S.quotes, S.invoices, today);
+    const t = Docs.homeTotals(S.quotes, S.invoices, today, { overdueAfterDays: overdueDays(), payments: S.payments });
     return `
       <div class="stats">
-        <div class="stat"><div class="v">${esc(Money.formatCad(t.outstandingCents))}</div><div class="l">Outstanding invoiced</div></div>
+        <div class="stat"><div class="v">${esc(Money.formatCad(t.outstandingCents))}</div><div class="l">Total owed</div></div>
+        <div class="stat"><div class="v">${esc(String(t.overdueCount))}</div><div class="l">Overdue</div></div>
+        <div class="stat"><div class="v">${esc(Money.formatCad(t.paidThisMonthCents))}</div><div class="l">Paid this month</div></div>
         <div class="stat"><div class="v">${esc(Money.formatCad(t.awaitingReplyCents))}</div><div class="l">Quotes awaiting reply</div></div>
-        <div class="stat"><div class="v">${esc(Money.formatCad(t.draftCents))}</div><div class="l">Drafts</div><span class="soon">${t.draftCount} draft${t.draftCount === 1 ? "" : "s"}</span></div>
       </div>
       <div class="actions">
         <button class="btn primary big" type="button" data-new-quote>New quote</button>
@@ -258,9 +298,26 @@
       </div>
       <div class="panel">
         <h2>Quotes and invoices</h2>
-        <p class="note">Make a quote or invoice, mark it sent, and share the PDF. Payments and overdue come later.</p>
+        <p class="note">Record a payment on a sent invoice. Unpaid invoices turn overdue after ${esc(String(overdueDays()))} days.</p>
       </div>
+      ${recentInvoiceBadges()}
       ${recentQuoteBadges()}`;
+  }
+
+  function recentInvoiceBadges() {
+    const today = Docs.todayYmd();
+    const rows = S.invoices.slice().sort((a, b) => String(b.number || "").localeCompare(String(a.number || ""))).slice(0, 5);
+    if (!rows.length) return "";
+    return `<div class="panel">
+      <h2>Recent invoices</h2>
+      <div class="list">${rows.map(doc => {
+        const status = Docs.displayInvoiceStatus(doc, today, overdueDays());
+        return `<button class="card" type="button" data-open-doc="invoice" data-id="${esc(doc.id)}">
+          <h3>${esc(doc.number || "Draft")} · ${esc(doc.customerName || "No customer yet")}</h3>
+          <div class="meta"><span class="${statusClass(status)}">${esc(statusLabel(status))}</span> · Balance ${esc(Money.formatCad(Docs.invoiceBalanceCents(doc)))}</div>
+        </button>`;
+      }).join("")}</div>
+    </div>`;
   }
 
   function recentQuoteBadges() {
@@ -279,21 +336,46 @@
     </div>`;
   }
 
+  function statusFilterOptions(kind) {
+    const options = kind === "quotes"
+      ? [["all", "All statuses"], ["draft", "Draft"], ["sent", "Sent"], ["accepted", "Accepted"], ["declined", "Declined"], ["expired", "Expired"]]
+      : kind === "invoices"
+        ? [["all", "All statuses"], ["draft", "Draft"], ["sent", "Sent"], ["partly_paid", "Partly paid"], ["paid", "Paid"], ["overdue", "Overdue"], ["void", "Void"]]
+        : [["all", "All customers"], ["active", "Active"], ["archived", "Archived"]];
+    return options.map(([value, label]) => `<option value="${value}" ${S.statusFilter === value ? "selected" : ""}>${label}</option>`).join("");
+  }
+
+  function listTools(kind, placeholder) {
+    return `<input class="search" id="listSearch" type="search" placeholder="${esc(placeholder)}" value="${esc(S.q)}" autocomplete="off">
+      <div class="field"><label for="statusFilter">Status</label><select id="statusFilter">${statusFilterOptions(kind)}</select></div>`;
+  }
+
   function docListView(kind) {
-    const rows = (kind === "quotes" ? S.quotes : S.invoices).slice().sort((a, b) => String(b.number || "").localeCompare(String(a.number || "")));
     const today = Docs.todayYmd();
+    const rows = (kind === "quotes" ? S.quotes : S.invoices).slice()
+      .sort((a, b) => String(b.number || "").localeCompare(String(a.number || "")))
+      .filter(doc => Docs.matchesSearch(doc, S.q))
+      .filter(doc => {
+        if (S.statusFilter === "all") return true;
+        const status = kind === "quotes" ? Docs.displayQuoteStatus(doc, today) : Docs.displayInvoiceStatus(doc, today, overdueDays());
+        return status === S.statusFilter;
+      });
     const list = rows.length ? rows.map(doc => {
-      const status = kind === "quotes" ? Docs.displayQuoteStatus(doc, today) : Docs.displayInvoiceStatus(doc);
+      const status = kind === "quotes" ? Docs.displayQuoteStatus(doc, today) : Docs.displayInvoiceStatus(doc, today, overdueDays());
+      const amount = kind === "invoices"
+        ? `Balance ${esc(Money.formatCad(Docs.invoiceBalanceCents(doc)))}`
+        : esc(Money.formatCad(doc.totalCents || 0));
       return `<button class="card" type="button" data-open-doc="${kind === "quotes" ? "quote" : "invoice"}" data-id="${esc(doc.id)}">
         <h3>${esc(doc.number || "Draft")} · ${esc(doc.customerName || "No customer yet")}</h3>
-        <div class="meta"><span class="status">${esc(statusLabel(status))}</span> · <span class="clean-label">${esc(Docs.cleanListLabel(doc))}</span> · ${esc(Money.formatCad(doc.totalCents || 0))}</div>
+        <div class="meta"><span class="${statusClass(status)}">${esc(statusLabel(status))}</span> · <span class="clean-label">${esc(Docs.cleanListLabel(doc))}</span> · ${amount}</div>
       </button>`;
-    }).join("") : `<div class="empty">${kind === "quotes" ? "No quotes yet. Make the first one when a customer asks for a price." : "No invoices yet. Make one here, or create one from an accepted quote."}</div>`;
+    }).join("") : `<div class="empty">${(kind === "quotes" ? S.quotes : S.invoices).length ? "Nothing matches that search." : (kind === "quotes" ? "No quotes yet. Make the first one when a customer asks for a price." : "No invoices yet. Make one here, or create one from an accepted quote.")}</div>`;
     return `
       <div class="section-head">
         <h2>${kind === "quotes" ? "Quotes" : "Invoices"}</h2>
         <button class="btn primary" type="button" data-new-${kind === "quotes" ? "quote" : "invoice"}>${kind === "quotes" ? "New quote" : "New invoice"}</button>
       </div>
+      ${listTools(kind, "Search by name, number, or amount")}
       <div class="list">${list}</div>`;
   }
 
@@ -361,7 +443,7 @@
     const locked = doc.status && doc.status !== "draft";
     const customer = S.customers.find(c => c.id === doc.customerId);
     const today = Docs.todayYmd();
-    const status = doc.kind === "invoice" ? Docs.displayInvoiceStatus(doc) : Docs.displayQuoteStatus(doc, today);
+    const status = doc.kind === "invoice" ? Docs.displayInvoiceStatus(doc, today, overdueDays()) : Docs.displayQuoteStatus(doc, today);
     if (!locked) Docs.syncJobLine(doc);
     const priced = Docs.priceLines(doc.lines || [], Money);
     const totals = Docs.totalsFor(priced, { enabled: !!doc.taxEnabled, name: doc.taxName, rateBps: doc.taxRateBps }, Money);
@@ -434,8 +516,10 @@
         </div>
         <div class="panel" id="docTotals">
           ${totals.taxEnabled ? `<div>Subtotal ${esc(Money.formatCad(totals.subtotalCents))}</div><div>${esc(totals.taxName || "Tax")} ${esc(Money.formatCad(totals.taxCents))}</div>` : `<p class="note">Tax is off. No tax line is shown.</p>`}
-          <strong>Total ${esc(Money.formatCad(totals.totalCents))}</strong>
+          <strong>Total ${esc(Money.formatCad(doc.kind === "invoice" && locked ? (doc.totalCents || totals.totalCents) : totals.totalCents))}</strong>
+          ${doc.kind === "invoice" && locked ? `<div>Paid ${esc(Money.formatCad(doc.amountPaidCents || 0))}</div><strong>Balance due ${esc(Money.formatCad(Docs.invoiceBalanceCents(doc)))}</strong>` : ""}
         </div>
+        ${doc.kind === "invoice" && locked ? paymentPanel(doc) : ""}
         <div class="row-actions">
           <button class="btn" type="button" data-inv="${doc.kind === "invoice" ? "invoices" : "quotes"}">Back</button>
           <button class="btn" type="button" data-pdf>Share PDF</button>
@@ -444,11 +528,42 @@
           ${doc.kind === "quote" && (doc.status === "sent" || doc.status === "accepted" || doc.status === "declined") ? quoteLinkButtons(doc) : ""}
           ${doc.kind === "quote" && doc.status === "sent" ? `<button class="btn primary" type="button" data-accept>Mark accepted</button><button class="btn" type="button" data-decline>Mark declined</button>` : ""}
           ${doc.kind === "quote" && doc.status === "accepted" ? `<button class="btn primary" type="button" data-make-invoice>Create invoice</button>` : ""}
-          ${doc.kind === "invoice" && doc.status === "sent" ? `<button class="btn danger" type="button" data-void>Void invoice</button>` : ""}
+          ${doc.kind === "invoice" && (doc.status === "sent" || doc.status === "partly_paid") && !(doc.amountPaidCents > 0) ? `<button class="btn danger" type="button" data-void>Void invoice</button>` : ""}
         </div>
         ${doc.kind === "invoice" && doc.status === "void" ? `<p class="note">Voided: ${esc(doc.voidReason || "")}</p>` : ""}
         ${doc.kind === "quote" ? quoteLinkPanel(doc) : ""}
       </div>`;
+  }
+
+  function paymentPanel(doc) {
+    if (doc.status === "void" || doc.status === "draft") return "";
+    const balance = Docs.invoiceBalanceCents(doc);
+    const rows = paymentsFor(doc.id);
+    const today = Docs.todayYmd();
+    const amountDefault = (balance / 100).toFixed(2);
+    const list = rows.length ? rows.map(p => `<div class="pay-row">
+        <div><strong>${esc(Money.formatCad(p.amountCents || 0))}</strong> · ${esc(Docs.methodLabel(p.method))} · ${esc(p.date || "")}</div>
+        ${p.reference ? `<div class="note">Reference ${esc(p.reference)}</div>` : ""}
+        ${p.note ? `<div class="note">${esc(p.note)}</div>` : ""}
+        <button class="btn danger" type="button" data-del-pay="${esc(p.id)}">Delete payment</button>
+      </div>`).join("") : `<p class="note">No payments recorded yet.</p>`;
+    const form = balance > 0 ? `<div class="panel" id="payForm">
+        <h3>Record payment</h3>
+        <div class="field"><label for="payAmount">Amount</label><input id="payAmount" inputmode="decimal" value="${esc(amountDefault)}"></div>
+        <div class="field"><label for="payDate">Date</label><input id="payDate" type="date" value="${esc(today)}"></div>
+        <div class="field"><label for="payMethod">Method</label><select id="payMethod">
+          <option value="etransfer" selected>E-transfer</option>
+          <option value="cash">Cash</option>
+          <option value="cheque">Cheque</option>
+        </select></div>
+        <div class="field"><label for="payRef">Reference or note</label><input id="payRef" maxlength="80" placeholder="Optional"></div>
+        <button class="btn primary" type="button" data-record-pay>Record payment</button>
+      </div>` : `<p class="note">This invoice is paid.</p>`;
+    return `<div class="panel" id="paymentsBox">
+      <h3>Payments</h3>
+      ${list}
+      ${form}
+    </div>`;
   }
 
   function quoteLinkButtons(doc) {
@@ -477,14 +592,19 @@
 
   function customerMatches(c, q) {
     if (!q) return true;
-    const hay = [c.name, c.phone, c.email].join(" ").toLowerCase();
-    return hay.includes(q);
+    if (Docs.matchesSearch(c, q)) return true;
+    const hay = [c.phone, c.email].join(" ").toLowerCase();
+    return hay.includes(String(q).trim().toLowerCase());
   }
 
   function customersView() {
     const q = S.q.trim().toLowerCase();
     const rows = S.customers
-      .filter(c => S.showArchived ? true : !c.archived)
+      .filter(c => {
+        if (S.statusFilter === "archived") return !!c.archived;
+        if (S.statusFilter === "active") return !c.archived;
+        return true;
+      })
       .filter(c => customerMatches(c, q))
       .sort((a, b) => String(a.name || "").localeCompare(b.name || ""));
     const list = rows.length ? rows.map(c => `
@@ -497,8 +617,7 @@
         <h2>Customers</h2>
         <button class="btn primary" type="button" data-new-customer>Add customer</button>
       </div>
-      <input class="search" id="custSearch" type="search" placeholder="Search by name, phone, or email" value="${esc(S.q)}" autocomplete="off">
-      <label class="checkline"><input id="showArchived" type="checkbox" ${S.showArchived ? "checked" : ""}> Show archived customers</label>
+      ${listTools("customers", "Search by name, phone, or email")}
       <div class="list">${list}</div>`;
   }
 
@@ -620,6 +739,7 @@
           <div class="field"><label for="s-terms">Default terms</label><input id="s-terms" data-set="defaultTerms" value="${esc(s.defaultTerms)}"></div>
           <div class="field"><label for="s-exp">Quote expiry (days)</label><input id="s-exp" data-set="quoteExpiryDays" type="number" min="1" max="365" value="${esc(s.quoteExpiryDays)}"></div>
         </div>
+        <div class="field"><label for="s-overdue">Mark unpaid invoices overdue after N days</label><input id="s-overdue" data-set="overdueAfterDays" type="number" min="1" max="365" value="${esc(s.overdueAfterDays || 14)}"></div>
       </div>
       <div class="panel" id="taxSection">
         <h3>Tax</h3>
@@ -644,17 +764,51 @@
     else if (S.view === "customer") body = customerFormView();
     else if (S.view === "services") body = servicesView();
     else if (S.view === "settings") body = settingsView();
+    else if (S.view === "export") body = exportView();
     main.innerHTML = `<div class="invoices-app">${subnav()}${body}</div>`;
     setSave(S.save);
-    const search = $("#custSearch");
+    const search = $("#listSearch");
     if (search) {
       search.addEventListener("input", () => {
         S.q = search.value;
         render();
-        const el = $("#custSearch");
+        const el = $("#listSearch");
         if (el) { el.focus(); el.selectionStart = el.selectionEnd = el.value.length; }
       });
     }
+    const filter = $("#statusFilter");
+    if (filter) filter.addEventListener("change", () => { S.statusFilter = filter.value; render(); });
+  }
+
+  function exportRange() {
+    const today = Docs.todayYmd();
+    if (!S.exportFrom) S.exportFrom = today.slice(0, 8) + "01";
+    if (!S.exportTo) S.exportTo = today;
+    return { from: S.exportFrom, to: S.exportTo };
+  }
+
+  function exportView() {
+    const range = exportRange();
+    return `<div class="section-head"><h2>Export</h2></div>
+      <div class="panel" id="exportForm">
+        <p class="note">Download invoices or payments for a date range. Exports include names and amounts only. No addresses, phones, or emails.</p>
+        <div class="grid2">
+          <div class="field"><label for="exportFrom">From</label><input id="exportFrom" type="date" value="${esc(range.from)}"></div>
+          <div class="field"><label for="exportTo">To</label><input id="exportTo" type="date" value="${esc(range.to)}"></div>
+        </div>
+        <button class="btn primary" type="button" data-export="invoices">Download invoices CSV</button>
+        <button class="btn primary" type="button" data-export="payments">Download payments CSV</button>
+      </div>`;
+  }
+
+  async function shareCsv(filename, csv) {
+    const blob = new Blob([csv], { type: "text/csv" });
+    const file = new File([blob], filename, { type: "text/csv" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: filename });
+      return;
+    }
+    Pdf.downloadBlob(blob, filename);
   }
 
   function readCustomerDraftFromDom() {
@@ -724,6 +878,7 @@
       const k = el.dataset.set;
       if (k === "taxEnabled") s.taxEnabled = el.checked;
       else if (k === "quoteExpiryDays") s.quoteExpiryDays = Math.max(1, Math.min(365, Number(el.value) || 30));
+      else if (k === "overdueAfterDays") s.overdueAfterDays = Math.max(1, Math.min(365, Number(el.value) || 14));
       else if (k === "taxRatePct") s.taxRateBps = Math.round((Number(el.value) || 0) * 100);
       else s[k] = el.value;
     });
@@ -936,9 +1091,11 @@
           status: "sent",
           snapshot: snap,
           sentAt: firebase.firestore.FieldValue.serverTimestamp(),
+          sentDate: Docs.todayYmd(),
           ...stamp(false),
         }, { merge: true });
         doc.status = "sent";
+        doc.sentDate = Docs.todayYmd();
         doc.snapshot = snap;
         render();
         return;
@@ -1038,6 +1195,38 @@
         go("invoice", inv.id);
         return;
       }
+      if (ev.target.closest("[data-record-pay]")) {
+        const doc = S.editor;
+        if (!doc || doc.kind !== "invoice") return;
+        const amountCents = Money.parseCad($("#payAmount") ? $("#payAmount").value : "");
+        const date = $("#payDate") ? $("#payDate").value : Docs.todayYmd();
+        const method = $("#payMethod") ? $("#payMethod").value : "etransfer";
+        const reference = $("#payRef") ? $("#payRef").value : "";
+        if (amountCents == null || amountCents <= 0) { toast("Enter a payment amount."); return; }
+        const balance = Docs.invoiceBalanceCents(doc);
+        if (amountCents > balance) { toast("That payment is more than the balance due."); return; }
+        const ok = await confirmBox("Record this payment?", "The invoice balance will update from this payment.", "Record payment");
+        if (!ok) return;
+        try {
+          await Store.recordPayment(S.db, doc.id, { amountCents, date, method, reference, note: "" }, S.me);
+          toast("Payment recorded.");
+        } catch (e) {
+          toast(e && e.message ? e.message : "Could not record that payment.");
+        }
+        return;
+      }
+      const delPay = ev.target.closest("[data-del-pay]");
+      if (delPay) {
+        const ok = await confirmBox("Delete this payment?", "The invoice balance will be recalculated.", "Delete payment");
+        if (!ok) return;
+        try {
+          await Store.deletePayment(S.db, delPay.dataset.delPay, S.me);
+          toast("Payment deleted.");
+        } catch (e) {
+          toast(e && e.message ? e.message : "Could not delete that payment.");
+        }
+        return;
+      }
       if (ev.target.closest("[data-void]")) {
         const doc = S.editor;
         const reason = await reasonBox("Void this invoice?", "A void invoice stays on file and cannot be deleted.", "Void invoice");
@@ -1054,11 +1243,28 @@
         render();
         return;
       }
+      const exportBtn = ev.target.closest("[data-export]");
+      if (exportBtn) {
+        if ($("#exportFrom")) S.exportFrom = $("#exportFrom").value;
+        if ($("#exportTo")) S.exportTo = $("#exportTo").value;
+        const kind = exportBtn.dataset.export;
+        const csv = kind === "payments"
+          ? Docs.paymentsCsv(S.payments, S.invoices, S.exportFrom, S.exportTo)
+          : Docs.invoicesCsv(S.invoices, S.exportFrom, S.exportTo);
+        const filename = (kind === "payments" ? "payments" : "invoices") + "-" + (S.exportFrom || "all") + "-to-" + (S.exportTo || "all") + ".csv";
+        try {
+          await shareCsv(filename, csv);
+        } catch (e) {
+          if (!e || e.name !== "AbortError") toast("Could not share that file.");
+        }
+        return;
+      }
       if (ev.target.closest("[data-pdf]")) {
         readEditorFromDom();
         const doc = S.editor || currentDoc();
         try {
-          await Pdf.shareOrDownload(doc, { ...D.DEFAULT_SETTINGS, ...(S.settings || {}) });
+          const pdfDoc = doc.kind === "invoice" ? { ...doc, payments: paymentsFor(doc.id) } : doc;
+          await Pdf.shareOrDownload(pdfDoc, { ...D.DEFAULT_SETTINGS, ...(S.settings || {}) });
         } catch (e) {
           console.error(e);
           toast("Could not make the PDF. Try again.");

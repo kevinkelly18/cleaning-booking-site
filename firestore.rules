@@ -274,10 +274,32 @@ service cloud.firestore {
         && d.voidReason.size() > 0
         && diff.hasOnly(['status', 'voidReason', 'voidedAt', 'updatedAt', 'updatedBy']);
       // Stage 4 payment fields. Content stays locked.
-      let payOk = d.status in ['sent', 'partly_paid', 'paid', 'overdue']
-        && d.amountPaidCents is int
+      let payOk = d.status in ['sent', 'partly_paid', 'paid']
+        && d.amountPaidCents is int && d.amountPaidCents >= 0
+        && d.balanceCents is int && d.balanceCents >= 0
+        && d.amountPaidCents + d.balanceCents == resource.data.totalCents
         && diff.hasOnly(['status', 'amountPaidCents', 'balanceCents', 'paidAt', 'updatedAt', 'updatedBy']);
-      return resource.data.status in ['sent', 'partly_paid', 'overdue'] && (voidOk || payOk);
+      let voidFrom = resource.data.status in ['sent', 'partly_paid', 'overdue'];
+      let payFrom = resource.data.status in ['sent', 'partly_paid', 'paid', 'overdue'];
+      return (voidFrom && voidOk) || (payFrom && payOk);
+    }
+    function paymentWriteOk() {
+      let d = request.resource.data;
+      let invoicePath = /databases/$(database)/documents/invoices/$(d.invoiceId);
+      return d.keys().hasOnly([
+          'invoiceId', 'invoiceNumber', 'customerName', 'amountCents', 'date', 'method',
+          'reference', 'note', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
+        ])
+        && d.invoiceId is string && d.invoiceId.size() > 0 && d.invoiceId.size() <= 80
+        && d.amountCents is int && d.amountCents > 0
+        && d.date is string && d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && d.method in ['etransfer', 'cash', 'cheque']
+        && d.get('invoiceNumber', '') is string && d.get('invoiceNumber', '').size() <= 20
+        && d.get('customerName', '') is string && d.get('customerName', '').size() <= 100
+        && d.get('reference', '') is string && d.get('reference', '').size() <= 80
+        && d.get('note', '') is string && d.get('note', '').size() <= 300
+        && exists(invoicePath)
+        && get(invoicePath).data.status in ['sent', 'partly_paid', 'paid', 'overdue'];
     }
 
     // Stage 2 numbering: counters/quotes and counters/invoices, updated in a transaction.
@@ -299,7 +321,10 @@ service cloud.firestore {
       allow delete: if isBillingOwner() && resource.data.status == 'draft';
     }
     match /payments/{id} {
-      allow read, write: if isBillingOwner();
+      allow read: if isBillingOwner();
+      allow create: if isBillingOwner() && paymentWriteOk();
+      allow update: if false;
+      allow delete: if isBillingOwner();
     }
     match /recurringCleans/{id} {
       allow read, write: if isBillingOwner();
