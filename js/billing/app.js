@@ -116,6 +116,12 @@
   }
 
   async function ensureSetup() {
+    // Create the owner's members record first. Billing rules check it before any other billing read or write.
+    const memberRef = S.db.doc("members/" + S.me.uid);
+    const memberSnap = await memberRef.get();
+    if (!memberSnap.exists) {
+      await memberRef.set({ role: "owner", email: S.me.email, ...stamp(true) });
+    }
     const settingsRef = S.db.doc("billing/settings");
     const settingsSnap = await settingsRef.get();
     if (!settingsSnap.exists) {
@@ -129,11 +135,6 @@
         batch.set(S.db.doc("billingServices/" + id), { ...rest, ...stamp(true) });
       });
       await batch.commit();
-    }
-    const memberRef = S.db.doc("members/" + S.me.uid);
-    const memberSnap = await memberRef.get();
-    if (!memberSnap.exists) {
-      await memberRef.set({ role: "owner", email: S.me.email, ...stamp(true) });
     }
   }
 
