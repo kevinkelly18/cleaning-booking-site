@@ -154,15 +154,14 @@ test("cleaners see and update only their own jobs", async () => {
   await assertFails(setDoc(doc(c, "public/settings"), { name: "x" }));
 });
 
-test("cleaners clock themselves in and out, nobody else", async () => {
+test("old shift records stay with the owner, and cleaners cannot clock a general shift", async () => {
   const c = user("cleaner@example.com");
-  await assertSucceeds(setDoc(doc(c, "shifts/s1"), { employeeId: "maria", in: "2026-10-20T13:00:00Z", out: null, note: "" }));
-  await assertSucceeds(updateDoc(doc(c, "shifts/s1"), { out: "2026-10-20T16:00:00Z" }));
-  await assertFails(updateDoc(doc(c, "shifts/s1"), { in: "2026-10-20T08:00:00Z" }));
-  await assertFails(setDoc(doc(c, "shifts/s2"), { employeeId: "dev", in: "2026-10-20T13:00:00Z", out: null, note: "" }));
-  await assertSucceeds(getDocs(query(collection(c, "shifts"), where("employeeId", "==", "maria"))));
-  await assertFails(getDocs(collection(c, "shifts")));
+  const owner = user("owner@example.com");
+  await assertFails(setDoc(doc(c, "shifts/s1"), { employeeId: "maria", in: "2026-10-20T13:00:00Z", out: null, note: "" }));
+  await assertFails(getDocs(query(collection(c, "shifts"), where("employeeId", "==", "maria"))));
   await assertFails(getDoc(doc(c, "shifts/s-dev")));
+  await assertSucceeds(getDoc(doc(owner, "shifts/s-dev")));
+  await assertSucceeds(setDoc(doc(owner, "shifts/s1"), { employeeId: "maria", in: "2026-10-20T13:00:00Z", out: null, note: "" }));
 });
 
 test("customers see only their own bookings and can only ask to cancel or change", async () => {

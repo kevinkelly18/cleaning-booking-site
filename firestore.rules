@@ -6,7 +6,8 @@ rules_version = '2';
 //   Signed in with their email, they can also see their own bookings and ask
 //   to cancel or change one. Nothing else.
 // - Cleaners (staff entry with role "cleaner" + employeeId): see only jobs
-//   they're assigned to, mark them done, and clock themselves in and out.
+//   they're assigned to, mark them done, and clock in and out on one job at a time.
+//   They cannot change a job estimate, and they cannot read or write general shifts.
 // - Office/owner (staff entry with role "owner" or "staff"): everything.
 //   Only "owner" can change who has access.
 service cloud.firestore {
@@ -110,6 +111,51 @@ service cloud.firestore {
       return diff.affectedKeys().hasOnly(['status', 'updatedAt', 'doneAt', 'doneBy'])
         && resource.data.status == 'scheduled' && request.resource.data.status == 'done';
     }
+    function clockPath() {
+      return /databases/$(database)/documents/jobClocks/$(myEmp());
+    }
+    // Cleaners may clock in, clock out, and fix a forgotten time.
+    // A later change to a saved start or finish must be flagged edited.
+    // Clock in also writes jobClocks/{employeeId}, so only one job can be open.
+    function cleanerTimeLog(jobId) {
+      let diff = request.resource.data.diff(resource.data).affectedKeys();
+      let d = request.resource.data.timeLog;
+      let prev = resource.data.get('timeLog', {});
+      let startChanged = prev.get('start', '') != '' && d.start != prev.get('start', '');
+      let endChanged = prev.get('end', '') != '' && d.end != prev.get('end', '');
+      let opening = prev.get('start', '') == '' && d.start != '' && d.end == '';
+      let stillOpen = d.start != '' && d.end == '';
+      let closingOpen = prev.get('start', '') != '' && prev.get('end', '') == '' && d.end != '';
+      let clockOk = opening
+        ? existsAfter(clockPath()) && getAfter(clockPath()).data.jobId == jobId && getAfter(clockPath()).data.startedAt == d.start
+        : stillOpen
+          ? exists(clockPath()) && get(clockPath()).data.jobId == jobId
+          : closingOpen
+            ? !existsAfter(clockPath()) || getAfter(clockPath()).data.jobId != jobId
+            : true;
+      return diff.hasOnly(['timeLog'])
+        && d.keys().hasOnly(['start', 'end', 'workedHours', 'note', 'edited', 'updatedAt', 'updatedBy'])
+        && d.start is string && d.start.size() <= 40
+        && d.end is string && d.end.size() <= 40
+        && d.workedHours is number && d.workedHours >= 0 && d.workedHours <= 24
+        && d.note is string && d.note.size() <= 300
+        && d.edited is bool
+        && d.updatedAt is string && d.updatedAt.size() <= 40
+        && d.updatedBy is string && d.updatedBy == authEmail()
+        && (!(startChanged || endChanged) || d.edited == true)
+        && clockOk;
+    }
+    function jobClockOk(empId) {
+      let d = request.resource.data;
+      let job = getAfter(/databases/$(database)/documents/jobs/$(d.jobId)).data;
+      return empId == myEmp()
+        && d.keys().hasOnly(['jobId', 'startedAt'])
+        && d.jobId is string && d.jobId.size() > 0 && d.jobId.size() <= 80
+        && d.startedAt is string && d.startedAt.size() > 0 && d.startedAt.size() <= 40
+        && myEmp() in job.get('staff', [])
+        && job.timeLog.start == d.startedAt
+        && job.timeLog.end == '';
+    }
     // A customer asking to cancel or change one of their upcoming bookings.
     function customerRequest() {
       let r = request.resource.data.request;
@@ -145,7 +191,7 @@ service cloud.firestore {
       allow read: if isOffice() || assignedToMe() || ownsBooking();
       allow create: if isOffice() || validPublicJob();
       allow update: if isOffice()
-        || (assignedToMe() && cleanerMarksDone())
+        || (assignedToMe() && (cleanerMarksDone() || cleanerTimeLog(id)))
         || (ownsBooking() && customerRequest());
       allow delete: if isOffice();
     }
@@ -156,19 +202,85 @@ service cloud.firestore {
       allow read: if isOffice() || (isCleaner() && id == myEmp());
       allow write: if isOffice();
     }
+    // Old general shifts stay readable for the owner. Cleaners clock jobs, not travel.
     match /shifts/{id} {
-      allow read: if isOffice() || (isCleaner() && resource.data.employeeId == myEmp());
-      allow create: if isOffice()
-        || (isCleaner() && request.resource.data.employeeId == myEmp()
-            && request.resource.data.keys().hasOnly(['employeeId', 'in', 'out', 'note']));
-      allow update: if isOffice()
-        || (isCleaner() && resource.data.employeeId == myEmp()
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['out', 'note']));
-      allow delete: if isOffice();
+      allow read, write: if isOffice();
+    }
+    match /jobClocks/{empId} {
+      allow read: if isOffice() || (isCleaner() && empId == myEmp());
+      allow create: if isOffice() || (isCleaner() && jobClockOk(empId));
+      allow update: if isOffice() || (isCleaner() && resource.data.jobId == request.resource.data.jobId && jobClockOk(empId));
+      allow delete: if isOffice() || (isCleaner() && empId == myEmp());
     }
     match /staff/{email} {
       allow read: if isOffice() || (verified() && email == authEmail());
       allow write: if isOwner();
+    }
+
+    // Job prices and cleaner pay rates stay off documents a cleaner can read.
+    match /jobMoney/{id} {
+      allow read, write: if isOffice();
+    }
+    match /employeePay/{id} {
+      allow read, write: if isOffice();
+    }
+
+    function accessText(value) {
+      return value is string && value.size() <= 200;
+    }
+    function accessFieldsOk(d) {
+      return accessText(d.doorCode) && accessText(d.alarmCode) && accessText(d.alarmNotes)
+        && accessText(d.keyLocation) && accessText(d.lockbox) && accessText(d.gateCode)
+        && accessText(d.otherNotes);
+    }
+    function clientAccessOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['doorCode', 'alarmCode', 'alarmNotes', 'keyLocation', 'lockbox', 'gateCode', 'otherNotes', 'updatedAt', 'updatedBy'])
+        && accessFieldsOk(d)
+        && d.updatedAt is string && d.updatedAt.size() <= 40
+        && d.updatedBy is string && d.updatedBy.size() <= 120;
+    }
+    match /clientAccess/{id} {
+      allow read: if isOffice();
+      allow create, update: if isOffice() && clientAccessOk();
+      allow delete: if isOffice();
+    }
+    // Pacific job day, with 3 hours of tolerance around midnight for DST.
+    // Opens at 04:00 UTC on the job date and closes at 11:00 UTC the next day.
+    function grantDayOk(date) {
+      let parts = date.split('-');
+      let start = timestamp.date(int(parts[0]), int(parts[1]), int(parts[2]));
+      let end = start + duration.value(1, 'd');
+      return date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.time >= start + duration.value(4, 'h')
+        && request.time < end + duration.value(11, 'h');
+    }
+    function grantOk(jobId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['jobId', 'clientId', 'employeeIds', 'date', 'doorCode', 'alarmCode', 'alarmNotes', 'keyLocation', 'lockbox', 'gateCode', 'otherNotes', 'updatedAt'])
+        && d.jobId == jobId
+        && d.clientId is string && d.clientId.size() <= 80
+        && d.employeeIds is list && d.employeeIds.size() > 0 && d.employeeIds.size() <= 8
+        && d.date is string
+        && accessFieldsOk(d)
+        && d.updatedAt is string && d.updatedAt.size() <= 40;
+    }
+    function cleanerGrantOk(jobId) {
+      let jobPath = /databases/$(database)/documents/jobs/$(jobId);
+      return isCleaner()
+        && resource.data.jobId == jobId
+        && myEmp() in resource.data.employeeIds
+        && grantDayOk(resource.data.date)
+        && exists(jobPath)
+        && get(jobPath).data.date == resource.data.date
+        && myEmp() in get(jobPath).data.get('staff', [])
+        && get(jobPath).data.status in ['scheduled', 'done'];
+    }
+    match /accessGrants/{jobId} {
+      allow get: if isOffice() || cleanerGrantOk(jobId);
+      allow list: if isOffice();
+      allow create, update: if isOffice() && grantOk(jobId);
+      allow delete: if isOffice();
     }
 
     // Billing (quotes and invoices). Invite-only. No public sign-up.

@@ -38,6 +38,7 @@
     quotes: [],
     invoices: [],
     links: [],
+    uninvoiced: 0,
     pickerOpen: "",
     recurrings: [],
     recurringId: null,
@@ -311,7 +312,9 @@
     const notice = S.recurringNotice || {};
     const backupDue = Backup.isDue(S.settings && S.settings.lastBackupAt, today);
     const empty = !S.customers.length && !S.quotes.length && !S.invoices.length;
+    const uninvoiced = Number(S.uninvoiced) || 0;
     return `
+      ${uninvoiced ? `<div class="panel" id="uninvoicedNotice"><p class="note"><strong>${esc(String(uninvoiced))} finished job${uninvoiced === 1 ? "" : "s"} not invoiced.</strong> Open Team and Time, then Make invoice on a finished job.</p></div>` : ""}
       ${ready ? `<div class="panel"><p class="note"><strong>${esc(String(ready))} recurring draft${ready === 1 ? "" : "s"} ready to review.</strong> Open Invoices to check ${ready === 1 ? "it" : "them"} before sending.</p></div>` : ""}
       ${notice.more ? `<div class="panel"><p class="note">More recurring drafts are waiting. Open this page again to make the next ones.</p></div>` : ""}
       ${backupDue ? `<div class="panel" id="backupReminder"><p class="note">${S.settings && S.settings.lastBackupAt ? "The last billing backup is 30 days old or more." : "No billing backup has been downloaded yet."} Open Settings and download a backup. The file has customer details, so keep it private.</p><button class="btn" type="button" data-inv="settings">Open Settings</button></div>` : ""}
@@ -1838,5 +1841,15 @@
     return S.open;
   }
 
-  window.BillingApp = { show, hide, isOpen, toast };
+  function setUninvoiced(count) {
+    S.uninvoiced = Number(count) || 0;
+    if (S.open && S.view === "home") render();
+  }
+
+  function openDoc(kind, id) {
+    S.open = true;
+    go(kind, id);
+  }
+
+  window.BillingApp = { show, hide, isOpen, toast, setUninvoiced, openDoc };
 })();
